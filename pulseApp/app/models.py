@@ -22,6 +22,7 @@ class RawItem:
     genre: str | None = None
     thumb_url: str | None = None
     embed_url: str | None = None
+    hls_url: str | None = None
     is_nsfw: bool = False
     views: int | None = None
     likes: int | None = None
