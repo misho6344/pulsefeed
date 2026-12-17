@@ -74,11 +74,11 @@ def _reddit_media_url(value: object, suffix: str | None = None) -> str | None:
 
 def _extract_media_metadata(post: dict) -> dict:
     """Extract Reddit's canonical thumbnail and signed adaptive-stream URLs."""
-    media = post.get("secure_media") or post.get("media") or {}
-    reddit_video = media.get("reddit_video") if isinstance(media, dict) else None
+    media = post.get("secure_media") or post.get("secureMedia") or post.get("media") or {}
+    reddit_video = (media.get("reddit_video") or media.get("redditVideo")) if isinstance(media, dict) else None
     if not isinstance(reddit_video, dict):
         preview = post.get("preview") or {}
-        reddit_video = preview.get("reddit_video_preview") if isinstance(preview, dict) else None
+        reddit_video = (preview.get("reddit_video_preview") or preview.get("redditVideoPreview")) if isinstance(preview, dict) else None
     if not isinstance(reddit_video, dict):
         reddit_video = {}
     preview = post.get("preview") or {}
@@ -89,12 +89,14 @@ def _extract_media_metadata(post: dict) -> dict:
         if isinstance(source, dict):
             preview_url = source.get("url")
     thumb = post.get("thumbnail")
+    if isinstance(thumb, dict):
+        thumb = thumb.get("url")
     if not isinstance(thumb, str) or thumb.lower() in {"", "self", "default", "nsfw", "spoiler"}:
         thumb = preview_url
     return {
         "thumb_url": _reddit_media_url(thumb),
-        "dash_url": _reddit_media_url(reddit_video.get("dash_url"), "/DASHPlaylist.mpd"),
-        "hls_url": _reddit_media_url(reddit_video.get("hls_url"), "/HLSPlaylist.m3u8"),
+        "dash_url": _reddit_media_url(reddit_video.get("dash_url") or reddit_video.get("dashUrl"), "/DASHPlaylist.mpd"),
+        "hls_url": _reddit_media_url(reddit_video.get("hls_url") or reddit_video.get("hlsUrl"), "/HLSPlaylist.m3u8"),
         "is_video": bool(reddit_video) or (post.get("post_hint") or "").lower() in {"hosted:video", "rich:video", "video"},
     }
 
