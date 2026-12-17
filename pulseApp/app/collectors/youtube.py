@@ -118,6 +118,8 @@ class YouTubeCollector(BaseCollector):
         self.quota: Quota = svc.quota
         self._next_discover = 0.0
         self._next_refresh = time.time() + 45      # პირველი discovery ჯერ ივსება
+        self._next_category = time.time() + 20
+        self._unsupported: dict[tuple[str, str], float] = {}   # (კატეგორია, რეგიონი) → სანამ არ ვცდით ხელახლა
         RATE.configure(RATE_KEY, 0.25)
 
     def available(self) -> bool:
@@ -127,8 +129,9 @@ class YouTubeCollector(BaseCollector):
         return True
 
     # ------------------------------------------------------------------
-    async def _call(self, params: dict) -> list[RawItem] | None:
-        """1 ერთეული. None = ბიუჯეტი ამოწურულია ან მოთხოვნა ჩავარდა."""
+    async def _call(self, params: dict, soft_key: tuple[str, str] | None = None) -> list[RawItem] | None:
+        """1 ერთეული. None = ბიუჯეტი ამოწურულია ან მოთხოვნა ჩავარდა.
+        soft_key: კატეგორიის მოთხოვნაზე 400/404 ნიშნავს „ამ რეგიონში ეს ჩარტი არ არსებობს", არა შეცდომას."""
         if not self.quota.spend(1):
             self.status.note = "დღიური ბიუჯეტი ამოწურულია"
             return None
@@ -141,6 +144,10 @@ class YouTubeCollector(BaseCollector):
             )
             return parse_videos(resp.json())
         except FetchError as exc:
+            if soft_key and exc.status in (400, 404):
+                self._unsupported[soft_key] = time.time() + 86400
+                log.info("youtube: ჩარტი %s/%s ხელმიუწვდომელია, 24 სთ-ით ვტოვებთ", *soft_key)
+                return None
             if exc.status == 403:
                 # quotaExceeded ან გასაღები შეზღუდულია
                 self.quota.exhaust()
@@ -171,6 +178,22 @@ class YouTubeCollector(BaseCollector):
                 self.mark(True)
                 total += len(items)
                 await self._ingest(items)
+        if now >= self._next_category:
+            cfg = self.svc.cfg
+            self._next_category = now + cfg.yt_category_s
+            for region in cfg.yt_category_regions:
+                for cat in cfg.yt_categories:
+                    key = (cat, region)
+                    if self._unsupported.get(key, 0) > now:
+                        continue
+                    items = await self._call(
+                        {"chart": "mostPopular", "regionCode": region, "videoCategoryId": cat, "maxResults": 50},
+                        soft_key=key)
+                    if items is None:
+                        continue
+                    self.mark(True)
+                    total += len(items)
+                    await self._ingest(items)
         if now >= self._next_refresh:
             self._next_refresh = now + self.svc.cfg.yt_refresh_s
             ids = await asyncio.to_thread(self._tracked_ids)
@@ -182,7 +205,7 @@ class YouTubeCollector(BaseCollector):
                 total += len(items)
                 await self._ingest(items)
         self.status.extra = {"quota_used": self.quota.used(), "quota_budget": self.quota.budget,
-                             "next_update_at": int(min(self._next_discover, self._next_refresh))}
+                             "next_update_at": int(min(self._next_discover, self._next_refresh, self._next_category))}
         return total
 
     def _tracked_ids(self) -> list[str]:

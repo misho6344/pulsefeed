@@ -170,6 +170,7 @@ def test_reddit_failures_are_counted_not_raised(cfg):
     # 403-ზე ციკლი წყდება პირველივე წყაროზე — დანარჩენებს აღარ ვაწვებით
     assert len(calls) == 1 and col._err == 1 and col._ok == 0 and "403" in col.status.last_error
     assert "REDDIT_CLIENT_ID" in col.status.note
+    assert col.status.paused_until > time.time() + 5 * 3600        # მკაცრი ბლოკი → 6 სთ პაუზა
 
 
 def test_reddit_uses_oauth_when_configured(cfg):
@@ -254,3 +255,34 @@ def test_cycle_where_every_request_failed_counts_as_failure(cfg):
 
     c = run(go())
     assert c.status.paused_until > 0 and "http 500" in c.status.last_error
+
+
+def test_youtube_category_discovery_and_unsupported_charts(cfg):
+    calls = []
+
+    def handler(req):
+        p = dict(req.url.params)
+        calls.append(p)
+        if p.get("videoCategoryId") == "25" and p.get("regionCode") == "GB":     # ამ რეგიონში ჩარტი არ არსებობს
+            return httpx.Response(400, json={"error": {"errors": [{"reason": "videoChartNotFound"}]}})
+        return httpx.Response(200, json=YT)
+
+    svc = make_svc(cfg, handler, yt_regions=(), yt_categories=("10", "25"), yt_category_regions=("US", "GB"))
+
+    async def go():
+        RATE.configure("youtube", 0)
+        col = YouTubeCollector(svc)
+        col._next_category = 0
+        col._next_discover = col._next_refresh = time.time() + 999
+        await col.cycle()
+        col._next_category = 0
+        await col.cycle()                                   # მეორე ციკლზე ხელმიუწვდომელი ჩარტი აღარ იკითხება
+        return col
+
+    col = run(go())
+    cats = [(c["regionCode"], c["videoCategoryId"]) for c in calls]
+    assert cats[:4] == [("US", "10"), ("US", "25"), ("GB", "10"), ("GB", "25")]
+    assert cats[4:] == [("US", "10"), ("US", "25"), ("GB", "10")]       # (GB,25) გამოტოვებულია
+    assert all("maxResults" in c for c in calls)
+    assert col._err == 0 and col.status.note == ""                    # 400 ჩარტზე შეცდომად არ ითვლება
+    assert svc.db.one("SELECT COUNT(*) c FROM items")["c"] == 2

@@ -57,6 +57,23 @@ class Hub:
             out.append(e)
         return out
 
+    def facets(self, board: str, platforms: set[str] | None, itype: str | None, lang: str | None,
+               genre: str | None) -> dict[str, dict[str, int]]:
+        """რამდენი ელემენტი დარჩება თითოეული ვარიანტის არჩევისას (დანარჩენი ფილტრები ძალაში რჩება)."""
+        out: dict[str, dict[str, int]] = {"type": {}, "genre": {}, "lang": {}, "platform": {}}
+        for e in self.entries.get(board, []):
+            checks = {
+                "platform": platforms is None or e["platform"] in platforms,
+                "type": not itype or e["type"] == itype,
+                "lang": not lang or (e["lang"] or "") == lang,
+                "genre": not genre or e.get("genre") == genre,
+            }
+            values = {"platform": e["platform"], "type": e["type"], "lang": e["lang"], "genre": e.get("genre") or "other"}
+            for dim in out:
+                if values[dim] and all(ok for d, ok in checks.items() if d != dim):
+                    out[dim][values[dim]] = out[dim].get(values[dim], 0) + 1
+        return out
+
     # --- IP rate limit (მხოლოდ მეხსიერებაში, დისკზე არასდროს) ----------
     def allow(self, ip: str, limit_per_min: int, now: float | None = None) -> bool:
         now = now if now is not None else time.monotonic()

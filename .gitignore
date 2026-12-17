@@ -1,0 +1,18 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# გაშვების მონაცემები (ბაზა თავისით იქმნება)
+pulseApp/data/
+*.db
+*.db-shm
+*.db-wal
+
+# OS / რედაქტორი
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

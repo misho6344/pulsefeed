@@ -135,3 +135,14 @@ def test_maintenance_retention(cfg):
     assert info["items_deleted"] == 1
     assert svc.db.one("SELECT COUNT(*) c FROM items")["c"] == 1
     assert svc.db.one("SELECT COUNT(*) c FROM snapshots")["c"] == 1
+
+
+def test_facets_count_options_given_other_filters(client):
+    d = client.get("/api/v1/feed").json()["facets"]
+    assert d["platform"] == {"youtube": 5, "reddit": 5}
+    assert d["type"]["video"] == 5 and d["type"]["photo"] + d["type"]["text"] == 5
+    # პლატფორმის არჩევისას ტიპების რაოდენობა მხოლოდ მასში ითვლება, პლატფორმების რაოდენობა კი — არა
+    f = client.get("/api/v1/feed?platforms=reddit").json()["facets"]
+    assert "video" not in f["type"] and f["platform"] == {"youtube": 5, "reddit": 5}
+    assert client.get("/api/v1/feed?lang=ka").json()["facets"]["lang"]["ka"] == 1
+    assert client.get("/api/v1/feed?lang=ka").json()["facets"]["lang"].get("en", 0) == 4   # სხვა ენა ჯერ კიდევ ჩანს არჩევისთვის

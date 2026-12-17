@@ -123,6 +123,7 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
         return {
             "items": page, "next_cursor": nxt, "generated_at": svc.hub.generated_at,
             "gen": svc.hub.gen, "total": len(lst),
+            "facets": svc.hub.facets(board, parse_platforms(platforms), itype, lang, genre),
             "provisional": board == "hot" and any(e["provisional"] for e in lst[:cfg.page_size]),
         }
 
@@ -227,6 +228,7 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
                             "ids": [e["id"] for e in lst], "new": new,
                             "stats": {str(e["id"]): {"stats": e["stats"], "rate": e["rate"]} for e in lst},
                             "provisional": any(e["provisional"] for e in lst),
+                            "facets": hub.facets(board, plat, itype, lang, genre), "total": len(hub.filtered(board, plat, itype, lang, genre)),
                         }
                         yield f"id: {last_gen}\nevent: rank\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
                     try:

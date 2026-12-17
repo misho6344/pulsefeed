@@ -7,7 +7,7 @@
       skip: "გადასვლა კონტენტზე", theme: "თემა", hot: "ცხელი", day: "დღის ტოპი", pause: "პაუზა", resume: "გაგრძელება",
       allTypes: "ყველა ტიპი", video: "ვიდეო", photo: "ფოტო", post: "პოსტი", text: "ტექსტი", allLangs: "ყველა ენა",
       footer: "კონტენტი ეკუთვნის შესაბამის ავტორებს. ტრეკინგი, cookie და ანალიტიკა არ გამოიყენება.",
-      updating: "განახლება…", loading: "იტვირთება…", shown: "ფიდში", updated: "ბოლო განახლება", next: "შემდეგი", inDb: "ბოლო 24 სთ-ში", items: "ელემენტი", quota: "კვოტა", rankedAt: "რეიტინგი", live: "პირდაპირ", paused: "შეჩერებულია", reconnecting: "ვუკავშირდები…",
+      noMatch: "ამ ფილტრებით არაფერი მოიძებნა", noMatchHint: "სცადე სხვა ჟანრი/ენა ან გასუფთავე ფილტრები.", reset: "ფილტრების გასუფთავება", updating: "განახლება…", loading: "იტვირთება…", shown: "ფიდში", updated: "ბოლო განახლება", next: "შემდეგი", inDb: "ბოლო 24 სთ-ში", items: "ელემენტი", quota: "კვოტა", rankedAt: "რეიტინგი", live: "პირდაპირ", paused: "შეჩერებულია", reconnecting: "ვუკავშირდები…",
       views: "ნახვა", likes: "მოწონება", comments: "კომენტარი", perHour: "/სთ", also: "ასევე",
       newer: "ახალი განახლებები — ჩვენება", warming: "ვაგროვებთ პირველ მონაცემებს — რეიტინგი რამდენიმე წუთში დაიხვეწება.",
       emptyTitle: "ჯერ ცარიელია", emptyBody: "პირველი კადრები ~5 წუთში გამოჩნდება. თუ ცარიელი დარჩა, გადაამოწმე .env (YT_API_KEY) და ტერმინალის ლოგი.",
@@ -18,7 +18,7 @@
       skip: "Skip to content", theme: "Theme", hot: "Hot", day: "Top of the day", pause: "Pause", resume: "Resume",
       allTypes: "All types", video: "Video", photo: "Photo", post: "Post", text: "Text", allLangs: "All languages",
       footer: "Content belongs to its respective authors. No tracking, cookies or analytics.",
-      updating: "Updating…", loading: "Loading…", shown: "In feed", updated: "Last update", next: "next", inDb: "last 24h", items: "items", quota: "quota", rankedAt: "ranking", live: "Live", paused: "Paused", reconnecting: "Reconnecting…",
+      noMatch: "Nothing matches these filters", noMatchHint: "Try another genre/language or clear the filters.", reset: "Clear filters", updating: "Updating…", loading: "Loading…", shown: "In feed", updated: "Last update", next: "next", inDb: "last 24h", items: "items", quota: "quota", rankedAt: "ranking", live: "Live", paused: "Paused", reconnecting: "Reconnecting…",
       views: "views", likes: "likes", comments: "comments", perHour: "/h", also: "also",
       newer: "New updates — show", warming: "Collecting first data — ranking will sharpen in a few minutes.",
       emptyTitle: "Nothing here yet", emptyBody: "First data appears in ~5 minutes. If it stays empty, check .env (YT_API_KEY) and the terminal log.",
@@ -208,9 +208,18 @@
     });
     var empty = $("empty");
     empty.hidden = ids.length > 0;
-    if (!empty.hidden && !empty.firstChild) {
-      empty.appendChild(el("strong", null, T.emptyTitle));
-      empty.appendChild(document.createTextNode(T.emptyBody));
+    empty.textContent = "";
+    if (!empty.hidden) {
+      var filtered = state.type || state.lang || state.genre || state.platforms.length;
+      empty.appendChild(el("strong", null, filtered ? T.noMatch : T.emptyTitle));
+      empty.appendChild(document.createTextNode(filtered ? T.noMatchHint : T.emptyBody));
+      if (filtered) {
+        var rb = el("button", "ghost", T.reset);
+        rb.type = "button";
+        rb.addEventListener("click", function () { state.type = ""; state.lang = ""; state.genre = ""; state.platforms = []; syncControls(); reload(); });
+        empty.appendChild(el("br"));
+        empty.appendChild(rb);
+      }
     }
   }
 
@@ -221,6 +230,51 @@
       it.stats = map[k].stats; it.rate = map[k].rate;
       var c = cards.get(id);
       if (c) updateCard(c, it);
+    });
+  }
+
+  var langNames = null;
+  try { langNames = new Intl.DisplayNames([lang], { type: "language" }); } catch (e) { /* ძველი ბრაუზერი */ }
+  var KA_LANGS = { en: "ინგლისური", ka: "ქართული", ru: "რუსული", de: "გერმანული", pt: "პორტუგალიური", hi: "ჰინდი", es: "ესპანური",
+    fr: "ფრანგული", tr: "თურქული", ar: "არაბული", it: "იტალიური", ja: "იაპონური", ko: "კორეული", zh: "ჩინური", uk: "უკრაინული",
+    pl: "პოლონური", id: "ინდონეზიური", th: "ტაილანდური", vi: "ვიეტნამური", nl: "ჰოლანდიური" };
+  function langLabel(code) {
+    var out = null;
+    try { out = langNames && langNames.of(code); } catch (e) { out = null; }
+    if (out && out !== code) return out;                       // ბრაუზერმა თარგმნა
+    return (lang === "ka" && KA_LANGS[code]) || code;           // სარეზერვო ლექსიკონი
+  }
+  // ენების სია მონაცემებიდან მოდის (ქართული, ინგლისური, პორტუგალიური, ჰინდი...), არა ხელით ჩაწერილი სამი ვარიანტიდან
+  function rebuildLangs(counts) {
+    var sel = $("lang"), cur = state.lang;
+    var codes = Object.keys(counts);
+    if (cur && codes.indexOf(cur) < 0) codes.push(cur);
+    codes.sort(function (a, b) { return (counts[b] || 0) - (counts[a] || 0); });
+    var sig = codes.join(",");
+    if (sel.dataset.sig === sig) return;
+    sel.dataset.sig = sig;
+    sel.textContent = "";
+    var all = el("option", null, T.allLangs); all.value = ""; all.dataset.base = T.allLangs; sel.appendChild(all);
+    codes.forEach(function (c) { var o = el("option", null, langLabel(c)); o.value = c; o.dataset.base = langLabel(c); sel.appendChild(o); });
+    sel.value = cur;
+  }
+
+  function applyFacets(f) {
+    if (!f) return;
+    rebuildLangs(f.lang || {});
+    [["type", "type"], ["genre", "genre"], ["lang", "lang"]].forEach(function (pair) {
+      var sel = $(pair[0]), counts = f[pair[1]] || {};
+      Array.prototype.forEach.call(sel.options, function (o) {
+        if (!o.dataset.base) o.dataset.base = o.textContent;
+        if (!o.value) { o.textContent = o.dataset.base; return; }
+        var n = counts[o.value] || 0;
+        o.textContent = o.dataset.base + " (" + n + ")";
+        o.disabled = n === 0 && o.value !== sel.value;
+      });
+    });
+    document.querySelectorAll("#chips .chip").forEach(function (c) {
+      var n = (f.platform || {})[c.dataset.platform] || 0;
+      c.dataset.count = n;
     });
   }
 
@@ -240,7 +294,7 @@
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(function (d) {
         if (token !== state.token) return;
-        state.total = d.total; state.items.clear(); absorb(d.items);
+        state.total = d.total; applyFacets(d.facets); state.items.clear(); absorb(d.items);
         state.head = d.items.map(function (i) { return i.id; });
         state.tail = []; state.next = d.next_cursor; state.pending = null;
         hideBanner(); setNote(d.provisional);
@@ -294,6 +348,7 @@
   function onRank(ev) {
     var d = JSON.parse(ev.data);
     state.rankedAtClient = Date.now();
+    applyFacets(d.facets); state.total = d.total; renderStatus();
     absorb(d.new || []);
     refreshStatsOnly(d.stats || {});
     var same = d.ids.length === state.head.length && d.ids.every(function (id, i) { return id === state.head[i]; });

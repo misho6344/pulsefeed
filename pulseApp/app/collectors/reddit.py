@@ -17,6 +17,7 @@ log = logging.getLogger("pulsefeed.reddit")
 BASE = "https://www.reddit.com"
 RATE_KEY = "reddit"
 MIN_INTERVAL_S = 3.0       # ~20 მოთხ./წუთი: Reddit ანონიმურს სწრაფად ბლოკავს, ამიტომ ფრთხილად
+HARD_BLOCK_PAUSE_S = 6 * 3600
 OAUTH_BASE = "https://oauth.reddit.com"
 
 
@@ -155,8 +156,13 @@ class RedditCollector(BaseCollector):
                 await asyncio.to_thread(self._touch, src["id"], src["etag"])
                 if exc.status in (403, 429):
                     # დაბლოკვა/ლიმიტი: დანარჩენ წყაროებს აღარ ვაწვებით, ციკლი წყდება და მეორდება პაუზის მერე
-                    self.status.note = ("Reddit ბლოკავს ანონიმურ წვდომას (403) — იხ. README: REDDIT_CLIENT_ID"
-                                        if exc.status == 403 else "Reddit ლიმიტი (429) — ვისვენებთ")
+                    if exc.status == 403 and not token:
+                        # მკაცრი ბლოკი (IP/ქსელი) — ხშირი ცდა არ ეხმარება და პირიქით ამძიმებს
+                        self.status.paused_until = int(time.time()) + HARD_BLOCK_PAUSE_S
+                        self.status.note = "Reddit ბლოკავს ამ ქსელს (403). შემდეგი ცდა 6 სთ-ში. გამოსავალი: REDDIT_CLIENT_ID (README) ან სხვა ქსელი"
+                    else:
+                        self.status.note = ("Reddit უარყოფს OAuth მოთხოვნას (403)" if exc.status == 403
+                                            else "Reddit ლიმიტი (429) — ვისვენებთ")
                     break
             except ValueError as exc:
                 self.mark(False, f"bad json: {exc}")
