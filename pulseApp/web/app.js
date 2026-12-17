@@ -63,7 +63,7 @@
   var prefs = store("pf_prefs") || {};
   var state = {
     board: prefs.board === "day" ? "day" : "hot",
-    platforms: Array.isArray(prefs.platforms) ? prefs.platforms.filter(function (p) { return PLATFORM_NAME[p]; }) : [],
+    platforms: Array.isArray(prefs.platforms) ? prefs.platforms.map(function (p) { return p === "civilge" ? "x" : p; }).filter(function (p) { return PLATFORM_NAME[p]; }) : [],
     type: prefs.type || "", lang: prefs.lang || "", genre: prefs.genre || "",
     paused: false,
     head: [], tail: [], next: null, items: new Map(),
@@ -746,7 +746,8 @@
     if (!plat) return;
     var anyBusy = false;
     plat.platforms.forEach(function (p) {
-      if (!PLATFORM_NAME[p.platform]) return;
+      // Civil.ge is a supporting X feed, not a separate user-facing platform.
+      if (p.platform === "civilge" || !PLATFORM_NAME[p.platform]) return;
       var busy = p.last_fetch_at && plat.now - p.last_fetch_at <= 8;
       anyBusy = anyBusy || busy;
       var chip = document.querySelector('#chips .chip[data-platform="' + p.platform + '"]');
