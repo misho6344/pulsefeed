@@ -127,6 +127,32 @@ def enrich_from_reddit_listing(items: list[RawItem], payload: dict) -> int:
     return enriched
 
 
+def enrich_from_pullpush(items: list[RawItem], payload: dict) -> int:
+    """Merge Reddit media metadata from PullPush's unauthenticated ID lookup."""
+    rows = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        return 0
+    by_id = {}
+    for post in rows:
+        if isinstance(post, dict) and post.get("id"):
+            by_id[str(post["id"]).removeprefix("t3_")] = post
+    enriched = 0
+    for item in items:
+        post = by_id.get(item.external_id)
+        if not post:
+            continue
+        meta = _extract_media_metadata(post)
+        if meta["is_video"]:
+            item.type = "video"
+            item.embed_url = meta["dash_url"] or item.embed_url
+            item.hls_url = meta["hls_url"] or item.hls_url
+        if meta["thumb_url"]:
+            item.thumb_url = meta["thumb_url"]
+        if meta["thumb_url"] or meta["dash_url"] or meta["hls_url"]:
+            enriched += 1
+    return enriched
+
+
 def parse_archive_posts(payload: dict) -> list[RawItem]:
     """Arctic Shift /api/posts/search პასუხის data მასივს RawItem-ებად გარდაქმნის."""
     rows = payload.get("data") or []
@@ -233,26 +259,26 @@ class RedditCollector(BaseCollector):
                 if not isinstance(payload, dict) or payload.get("error"):
                     raise ValueError(f"Arctic Shift API error: {payload.get('error') if isinstance(payload, dict) else 'invalid response'}")
                 items = parse_archive_posts(payload)
-                # Arctic Shift is excellent for discovery/archive text, but its documented
-                # search fields omit Reddit's media object. Enrich matching recent posts
-                # from Reddit's public JSON listing (no login/cookies/API key required).
-                if items and any(x.type in ("video", "photo") for x in items):
+                # Arctic Shift's documented search fields omit Reddit's media object.
+                # PullPush provides a no-auth batch lookup by post IDs, avoiding one
+                # Reddit request per post and avoiding Reddit's datacenter 403 blocks.
+                media_items = [x for x in items if x.type in ("video", "photo")]
+                if media_items:
                     try:
-                        listing = await fetch_with_policy(
+                        media_resp = await fetch_with_policy(
                             self.svc.client,
-                            f"https://www.reddit.com/r/{subreddit}/new.json",
-                            params={"limit": 100, "raw_json": 1},
+                            "https://api.pullpush.io/reddit/search/submission/",
+                            params={"ids": ",".join(x.external_id for x in media_items), "size": len(media_items)},
                             headers=request_headers,
                             rate_key=RATE_KEY, on_attempt=self.count_request,
                             retries=0, timeout=15.0,
                         )
-                        enriched = enrich_from_reddit_listing(items, listing.json())
+                        enriched = enrich_from_pullpush(items, media_resp.json())
                         if enriched:
-                            log.info("Enriched %d Reddit media items from r/%s listing", enriched, subreddit)
+                            log.info("Enriched %d Reddit media items from PullPush for r/%s", enriched, subreddit)
                     except (FetchError, ValueError, TypeError) as media_exc:
-                        # Metadata enrichment is optional: never discard good archive text
-                        # because Reddit's public listing is rate-limited or temporarily down.
-                        log.info("Reddit media metadata unavailable for r/%s: %s", subreddit, media_exc)
+                        # Optional enrichment must never discard archived text or stop ingestion.
+                        log.info("Reddit media metadata unavailable from PullPush for r/%s: %s", subreddit, media_exc)
                 self.mark(True)
                 if items:
                     res = await asyncio.to_thread(self.svc.ingestor.ingest, items)
