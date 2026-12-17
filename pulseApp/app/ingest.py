@@ -98,8 +98,8 @@ class Ingestor:
         if row:
             item_id = row["id"]
             conn.execute(
-                "UPDATE items SET title=COALESCE(?,title), type=?, thumb_url=COALESCE(?,thumb_url), embed_url=COALESCE(?,embed_url), hls_url=COALESCE(?,hls_url), is_nsfw=?, genre=COALESCE(?,genre) WHERE id=?",
-                (title, itype, safe_url(it.thumb_url), safe_url(it.embed_url), safe_url(it.hls_url), int(it.is_nsfw), genre, item_id),
+                "UPDATE items SET title=COALESCE(?,title), type=?, thumb_url=COALESCE(?,thumb_url), embed_url=COALESCE(?,embed_url), hls_url=COALESCE(?,hls_url), is_nsfw=?, genre=COALESCE(?,genre), lang=COALESCE(?,lang), venue=COALESCE(?,venue) WHERE id=?",
+                (title, itype, safe_url(it.thumb_url), safe_url(it.embed_url), safe_url(it.hls_url), int(it.is_nsfw), genre, lang, _clip(it.venue, 100), item_id),
             )
             res.updated += 1
         else:
