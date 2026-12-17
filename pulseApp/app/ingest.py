@@ -92,6 +92,7 @@ class Ingestor:
         genre = it.genre if it.genre in GENRES else None
         lang = it.lang or guess_lang(f"{title or ''} {body or ''}")
 
+        preserve_metrics = False
         row = conn.execute(
             "SELECT id FROM items WHERE platform=? AND external_id=?", (it.platform, it.external_id)
         ).fetchone()
@@ -124,6 +125,13 @@ class Ingestor:
                     (safe_url(it.canonical_url), safe_url(it.thumb_url), safe_url(it.embed_url),
                      safe_url(it.hls_url), int(it.is_nsfw), genre, lang, _clip(it.venue, 100), item_id),
                 )
+            if it.platform == "civilge":
+                has_metrics = conn.execute(
+                    "SELECT 1 FROM snapshots WHERE item_id=? AND "
+                    "(views IS NOT NULL OR likes IS NOT NULL OR comments IS NOT NULL OR shares IS NOT NULL) LIMIT 1",
+                    (item_id,),
+                ).fetchone()
+                preserve_metrics = bool(has_metrics)
             res.updated += 1
         else:
             h = simhash(f"{title or ''} {body or ''}")
@@ -145,7 +153,8 @@ class Ingestor:
                 self.index.add(item_id, h, now)
             res.new += 1
 
-        self._snapshot(conn, item_id, it, now, res)
+        if not preserve_metrics:
+            self._snapshot(conn, item_id, it, now, res)
 
     def _snapshot(self, conn, item_id: int, it: RawItem, now: int, res: IngestResult) -> None:
         views, likes, comments, shares = _count(it.views), _count(it.likes), _count(it.comments), _count(it.shares)
