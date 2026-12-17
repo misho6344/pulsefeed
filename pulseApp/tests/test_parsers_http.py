@@ -5,7 +5,7 @@ import asyncio
 import httpx
 import pytest
 
-from app.collectors.reddit import parse_listing
+from app.collectors.reddit import parse_archive_posts
 from app.collectors.youtube import parse_videos
 from app.http import RATE, FetchError, fetch_with_policy
 from app.models import guess_lang, safe_url
@@ -74,22 +74,31 @@ def test_youtube_parser_tolerates_garbage():
     assert parse_videos({"items": [{"id": 5}]}) == []
 
 
-def test_reddit_parser():
-    items = parse_listing(REDDIT)
-    assert [i.external_id for i in items] == ["1abc", "nsfw1"]           # stickied და permalink-ის გარეშე ამოვარდა
-    a, n = items
-    assert a.type == "photo" and a.likes == 4200 and a.comments == 88 and a.views is None
-    assert a.title == "Cat & dog"
-    assert a.thumb_url == "https://preview.redd.it/a.jpg?width=320&s=2"  # unescape + ≥320 სიგანე
-    assert a.venue == "r/aww" and a.author == "u/someone"
-    assert a.url == "https://www.reddit.com/r/aww/comments/1abc/cat_dog/"
-    assert n.is_nsfw and n.author is None and n.type == "text" and n.body == "body & more" and n.thumb_url is None
+def test_reddit_archive_parser():
+    payload = {"data": [
+        {"id": "geo123", "title": "ქართული ამბები &amp; სიახლეები",
+         "selftext": "დღეს თბილისში მნიშვნელოვანი მოვლენა მოხდა",
+         "author": "writer", "subreddit": "sakartvelo", "created_utc": 1781604000,
+         "score": 12, "num_comments": 3, "over_18": False},
+        {"id": "img123", "title": "Photo", "selftext": "",
+         "author": "[deleted]", "subreddit": "tbilisi", "created_utc": 1781604100,
+         "score": 5, "num_comments": 1, "over_18": True,
+         "post_hint": "image", "url": "https://i.redd.it/photo.jpg"},
+    ]}
+    items = parse_archive_posts(payload)
+    assert [x.external_id for x in items] == ["geo123", "img123"]
+    a, b = items
+    assert a.title == "ქართული ამბები & სიახლეები" and a.lang == "ka"
+    assert a.url == "https://www.reddit.com/r/sakartvelo/comments/geo123/"
+    assert a.venue == "r/sakartvelo" and a.author == "u/writer"
+    assert (a.likes, a.comments) == (12, 3)
+    assert b.type == "photo" and b.is_nsfw and b.author is None
 
 
-def test_reddit_parser_tolerates_garbage():
-    assert parse_listing({}) == []
-    assert parse_listing({"data": {"children": [None, 5, {}]}}) == []
-
+def test_reddit_archive_parser_tolerates_garbage():
+    assert parse_archive_posts({}) == []
+    assert parse_archive_posts({"data": None}) == []
+    assert parse_archive_posts({"data": [None, 5, {}]}) == []
 
 def test_safe_url():
     assert safe_url("https://a.com/x") and safe_url("http://a.com")
