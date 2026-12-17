@@ -288,3 +288,45 @@ def test_civilge_refresh_does_not_erase_existing_x_metrics(stack):
     assert row["external_id"] == "987655" and row["url"] == canonical
     snap = db.one("SELECT likes, comments FROM snapshots ORDER BY taken_at DESC LIMIT 1")
     assert snap["likes"] == 42 and snap["comments"] == 5
+
+
+def test_civilge_article_merges_into_x_item_and_keeps_x_metrics(stack):
+    ing, db = stack["ingestor"], stack["db"]
+    canonical = "https://civil.ge/archives/987654"
+    x_item = RawItem(platform="x", external_id="123456789", url="https://x.com/CivilGe/status/123456789",
+                     canonical_url=canonical, type="post", published_at=NOW - 600,
+                     title="CivilGe update", body="Short X post text", author="CivilGe",
+                     views=120, likes=15, comments=2, shares=3)
+    article = RawItem(platform="x", external_id="civilge:987654", url=canonical,
+                      canonical_url=canonical, type="post", published_at=NOW - 590,
+                      title="Full Civil.ge article title", body="Longer Civil.ge article excerpt",
+                      author="Civil Georgia", author_url="https://civil.ge/",
+                      venue="Civil.ge RSS", genre="news")
+    ing.ingest([x_item], now=NOW)
+    ing.ingest([article], now=NOW + 10)
+    rows = db.query("SELECT * FROM items WHERE canonical_url=?", (canonical,))
+    assert len(rows) == 1
+    assert rows[0]["platform"] == "x"
+    assert rows[0]["external_id"] == "123456789"
+    assert rows[0]["body"] == "Longer Civil.ge article excerpt"
+    snap = db.one("SELECT likes, comments, shares FROM snapshots WHERE item_id=?", (rows[0]["id"],))
+    assert (snap["likes"], snap["comments"], snap["shares"]) == (15, 2, 3)
+
+
+def test_civilge_first_then_x_still_creates_one_x_item(stack):
+    ing, db = stack["ingestor"], stack["db"]
+    canonical = "https://civil.ge/archives/987655"
+    article = RawItem(platform="x", external_id="civilge:987655", url=canonical,
+                      canonical_url=canonical, type="post", published_at=NOW - 600,
+                      title="Civil.ge article", body="Article text", author="Civil Georgia",
+                      venue="Civil.ge RSS", genre="news")
+    x_item = RawItem(platform="x", external_id="987654321", url="https://x.com/CivilGe/status/987654321",
+                     canonical_url=canonical, type="post", published_at=NOW - 590,
+                     title="X post", body="X post text", author="CivilGe",
+                     views=200, likes=20, comments=3, shares=4)
+    ing.ingest([article], now=NOW)
+    ing.ingest([x_item], now=NOW + 10)
+    rows = db.query("SELECT * FROM items WHERE canonical_url=?", (canonical,))
+    assert len(rows) == 1 and rows[0]["platform"] == "x"
+    assert rows[0]["external_id"] == "civilge:987655"
+    assert db.one("SELECT COUNT(*) c FROM snapshots WHERE item_id=?", (rows[0]["id"],))["c"] == 1
