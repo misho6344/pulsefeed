@@ -67,7 +67,7 @@ class Config:
     yt_refresh_max: int = 300
     # ჟანრების მიხედვით ცალკე შეგროვება (mostPopular თითქმის მხოლოდ გეიმინგს/მუსიკას იძლევა): 1 ერთეული თითო (კატეგორია×რეგიონი)
     yt_categories: tuple[str, ...] = ("10", "17", "20", "25", "28", "23", "24", "27", "15", "26")
-    yt_category_regions: tuple[str, ...] = ("US", "GB", "DE", "IN", "BR")
+    yt_category_regions: tuple[str, ...] = ("US", "GB", "DE", "IN", "BR", "GE")
     yt_category_s: int = 1200
 
     # --- Reddit
@@ -117,7 +117,7 @@ def load_config(**overrides) -> Config:
         yt_refresh_s=int(g("YT_REFRESH_S", "300")),
         yt_refresh_max=int(g("YT_REFRESH_MAX", "300")),
         yt_categories=_csv(g("YT_CATEGORIES", "10,17,20,25,28,23,24,27,15,26")),
-        yt_category_regions=_csv(g("YT_CATEGORY_REGIONS", "US,GB,DE,IN,BR")),
+        yt_category_regions=_csv(g("YT_CATEGORY_REGIONS", "US,GB,DE,IN,BR,GE")),
         yt_category_s=int(g("YT_CATEGORY_S", "1200")),
         reddit_sources=_csv(g("REDDIT_SOURCES", "")) or DEFAULT_REDDIT_SOURCES,
         reddit_poll_s=int(g("REDDIT_POLL_S", "300")),
