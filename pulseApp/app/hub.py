@@ -1,0 +1,76 @@
+"""Hub: ranker-ის უახლესი დაფები მეხსიერებაში + გაღვიძება SSE კლიენტებისთვის."""
+from __future__ import annotations
+
+import asyncio
+import time
+from collections import defaultdict, deque
+
+ALIASES = {"yt": "youtube", "rd": "reddit", "youtube": "youtube", "reddit": "reddit"}
+
+
+def parse_platforms(value: str | None) -> set[str] | None:
+    if not value:
+        return None
+    out = {ALIASES[p.strip().lower()] for p in value.split(",") if p.strip().lower() in ALIASES}
+    return out   # ცარიელი სიმრავლე = არცერთი ცნობილი პლატფორმა
+
+
+class Hub:
+    def __init__(self) -> None:
+        self.gen = 0
+        self.generated_at = 0
+        self.entries: dict[str, list[dict]] = {"hot": [], "day": []}
+        self.provisional = False
+        self._event = asyncio.Event()
+        self.sse_count: dict[str, int] = defaultdict(int)
+        self._hits: dict[str, deque] = defaultdict(deque)
+
+    # --- გამოქვეყნება / ლოდინი --------------------------------------
+    def publish(self, hot: list[dict], day: list[dict], provisional: bool) -> None:
+        self.entries = {"hot": hot, "day": day}
+        self.provisional = provisional
+        self.gen += 1
+        self.generated_at = int(time.time())
+        old, self._event = self._event, asyncio.Event()
+        old.set()
+
+    @property
+    def event(self) -> asyncio.Event:
+        return self._event
+
+    # --- ფილტრები ----------------------------------------------------
+    def filtered(self, board: str, platforms: set[str] | None, itype: str | None, lang: str | None,
+                 genre: str | None = None) -> list[dict]:
+        lst = self.entries.get(board, [])
+        if platforms is None and not itype and not lang and not genre:
+            return lst
+        out = []
+        for e in lst:
+            if platforms is not None and e["platform"] not in platforms:
+                continue
+            if itype and e["type"] != itype:
+                continue
+            if lang and (e["lang"] or "") != lang:
+                continue
+            if genre and e.get("genre") != genre:
+                continue
+            out.append(e)
+        return out
+
+    # --- IP rate limit (მხოლოდ მეხსიერებაში, დისკზე არასდროს) ----------
+    def allow(self, ip: str, limit_per_min: int, now: float | None = None) -> bool:
+        now = now if now is not None else time.monotonic()
+        q = self._hits[ip]
+        while q and now - q[0] > 60:
+            q.popleft()
+        if len(q) >= limit_per_min:
+            return False
+        q.append(now)
+        return True
+
+    def cleanup(self, now: float | None = None) -> None:
+        now = now if now is not None else time.monotonic()
+        for ip in [ip for ip, q in self._hits.items() if not q or now - q[-1] > 60]:
+            del self._hits[ip]
+        for ip in [ip for ip, n in self.sse_count.items() if n <= 0]:
+            del self.sse_count[ip]

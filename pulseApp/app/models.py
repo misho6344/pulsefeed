@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+
+@dataclass
+class RawItem:
+    """კოლექტორის გამოსავალი — ერთიანი ფორმა ყველა პლატფორმისთვის."""
+    platform: str
+    external_id: str
+    url: str
+    type: str                        # video | photo | post | text
+    published_at: int                # epoch წამები (UTC)
+    title: str | None = None
+    body: str | None = None
+    author: str | None = None
+    author_url: str | None = None
+    venue: str | None = None         # მაგ. "r/worldnews"
+    lang: str | None = None
+    genre: str | None = None
+    thumb_url: str | None = None
+    embed_url: str | None = None
+    is_nsfw: bool = False
+    views: int | None = None
+    likes: int | None = None
+    comments: int | None = None
+    shares: int | None = None
+
+
+def safe_url(u: str | None) -> str | None:
+    """მხოლოდ http(s). javascript:, data: და სხვა სქემები ითიშება."""
+    if not u or not isinstance(u, str):
+        return None
+    u = u.strip()
+    if len(u) > 2048:
+        return None
+    try:
+        parts = urlsplit(u)
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        return None
+    return u
+
+
+_GEORGIAN = re.compile(r"[\u10A0-\u10FF\u1C90-\u1CBF]")
+_CYRILLIC = re.compile(r"[\u0400-\u04FF]")
+_ARABIC = re.compile(r"[\u0600-\u06FF]")
+_DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+_HANGUL = re.compile(r"[\uAC00-\uD7AF]")
+_KANA = re.compile(r"[\u3040-\u30FF]")
+_HAN = re.compile(r"[\u4E00-\u9FFF]")
+_LATIN = re.compile(r"[A-Za-z]")
+
+
+def guess_lang(text: str | None) -> str | None:
+    """უხეში ევრისტიკა დამწერლობით. ლათინურს 'en'-ად თვლის (ნიმუშისთვის საკმარისია)."""
+    if not text:
+        return None
+    counts = {
+        "ka": len(_GEORGIAN.findall(text)),
+        "ru": len(_CYRILLIC.findall(text)),
+        "ar": len(_ARABIC.findall(text)),
+        "hi": len(_DEVANAGARI.findall(text)),
+        "ko": len(_HANGUL.findall(text)),
+        "ja": len(_KANA.findall(text)),
+        "zh": len(_HAN.findall(text)),
+        "en": len(_LATIN.findall(text)),
+    }
+    if counts["ja"]:
+        counts["zh"] = 0
+    lang, n = max(counts.items(), key=lambda kv: kv[1])
+    return lang if n >= 3 else None

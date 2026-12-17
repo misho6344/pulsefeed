@@ -1,0 +1,422 @@
+"use strict";
+/* PulseFeed ფრონტი. DOM მხოლოდ createElement/textContent-ით იგება — სერვერიდან მოსული ტექსტი არასდროს ხდება HTML. */
+(function () {
+  var I18N = {
+    ka: {
+      allGenres: "ყველა ჟანრი", g_news: "ახალი ამბები", g_sports: "სპორტი", g_music: "მუსიკა", g_gaming: "გეიმინგი", g_entertainment: "გასართობი", g_comedy: "იუმორი", g_tech: "ტექნოლოგიები", g_science: "მეცნიერება", g_education: "განათლება", g_lifestyle: "ცხოვრების სტილი", g_animals: "ცხოველები", g_other: "სხვა",
+      skip: "გადასვლა კონტენტზე", theme: "თემა", hot: "ცხელი", day: "დღის ტოპი", pause: "პაუზა", resume: "გაგრძელება",
+      allTypes: "ყველა ტიპი", video: "ვიდეო", photo: "ფოტო", post: "პოსტი", text: "ტექსტი", allLangs: "ყველა ენა",
+      footer: "კონტენტი ეკუთვნის შესაბამის ავტორებს. ტრეკინგი, cookie და ანალიტიკა არ გამოიყენება.",
+      updating: "განახლება…", loading: "იტვირთება…", shown: "ფიდში", updated: "ბოლო განახლება", next: "შემდეგი", inDb: "ბოლო 24 სთ-ში", items: "ელემენტი", quota: "კვოტა", rankedAt: "რეიტინგი", live: "პირდაპირ", paused: "შეჩერებულია", reconnecting: "ვუკავშირდები…",
+      views: "ნახვა", likes: "მოწონება", comments: "კომენტარი", perHour: "/სთ", also: "ასევე",
+      newer: "ახალი განახლებები — ჩვენება", warming: "ვაგროვებთ პირველ მონაცემებს — რეიტინგი რამდენიმე წუთში დაიხვეწება.",
+      emptyTitle: "ჯერ ცარიელია", emptyBody: "პირველი კადრები ~5 წუთში გამოჩნდება. თუ ცარიელი დარჩა, გადაამოწმე .env (YT_API_KEY) და ტერმინალის ლოგი.",
+      play: "ვიდეოს ჩართვა", justNow: "ახლა", m: "წთ", h: "სთ", d: "დღე", ago: "წინ", error: "კავშირის შეცდომა",
+    },
+    en: {
+      allGenres: "All genres", g_news: "News", g_sports: "Sports", g_music: "Music", g_gaming: "Gaming", g_entertainment: "Entertainment", g_comedy: "Comedy", g_tech: "Tech", g_science: "Science", g_education: "Education", g_lifestyle: "Lifestyle", g_animals: "Animals", g_other: "Other",
+      skip: "Skip to content", theme: "Theme", hot: "Hot", day: "Top of the day", pause: "Pause", resume: "Resume",
+      allTypes: "All types", video: "Video", photo: "Photo", post: "Post", text: "Text", allLangs: "All languages",
+      footer: "Content belongs to its respective authors. No tracking, cookies or analytics.",
+      updating: "Updating…", loading: "Loading…", shown: "In feed", updated: "Last update", next: "next", inDb: "last 24h", items: "items", quota: "quota", rankedAt: "ranking", live: "Live", paused: "Paused", reconnecting: "Reconnecting…",
+      views: "views", likes: "likes", comments: "comments", perHour: "/h", also: "also",
+      newer: "New updates — show", warming: "Collecting first data — ranking will sharpen in a few minutes.",
+      emptyTitle: "Nothing here yet", emptyBody: "First data appears in ~5 minutes. If it stays empty, check .env (YT_API_KEY) and the terminal log.",
+      play: "Play video", justNow: "now", m: "m", h: "h", d: "d", ago: "ago", error: "Connection error",
+    },
+  };
+  var lang = (navigator.language || "en").toLowerCase().indexOf("ka") === 0 ? "ka" : "en";
+  var T = I18N[lang];
+  document.documentElement.lang = lang;
+
+  // ---------- დამხმარეები -------------------------------------------
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function store(key, val) {
+    try { if (val === undefined) return JSON.parse(localStorage.getItem(key)); localStorage.setItem(key, JSON.stringify(val)); } catch (e) { /* private mode */ }
+    return null;
+  }
+  function safeHref(u) { return typeof u === "string" && /^https?:\/\//i.test(u) ? u : null; }
+  function fmt(n) {
+    if (n == null) return "–";
+    var a = Math.abs(n);
+    if (a >= 1e9) return (n / 1e9).toFixed(a >= 1e10 ? 0 : 1).replace(/\.0$/, "") + "B";
+    if (a >= 1e6) return (n / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace(/\.0$/, "") + "M";
+    if (a >= 1e3) return (n / 1e3).toFixed(a >= 1e4 ? 0 : 1).replace(/\.0$/, "") + "k";
+    return String(Math.round(n));
+  }
+  function ago(ts) {
+    var s = Math.max(0, Date.now() / 1000 - ts);
+    if (s < 60) return T.justNow;
+    if (s < 3600) return Math.floor(s / 60) + T.m + " " + T.ago;
+    if (s < 86400) return Math.floor(s / 3600) + T.h + " " + T.ago;
+    return Math.floor(s / 86400) + T.d + " " + T.ago;
+  }
+  var PLATFORM_NAME = { youtube: "YouTube", reddit: "Reddit" };
+
+  // ---------- მდგომარეობა -------------------------------------------
+  var prefs = store("pf_prefs") || {};
+  var state = {
+    board: prefs.board === "day" ? "day" : "hot",
+    platforms: Array.isArray(prefs.platforms) ? prefs.platforms.filter(function (p) { return PLATFORM_NAME[p]; }) : [],
+    type: prefs.type || "", lang: prefs.lang || "", genre: prefs.genre || "",
+    paused: false,
+    head: [], tail: [], next: null, items: new Map(),
+    pending: null, es: null, loading: false, token: 0,
+  };
+  function savePrefs() { store("pf_prefs", { board: state.board, platforms: state.platforms, type: state.type, lang: state.lang, genre: state.genre }); }
+  function theme(t) { document.documentElement.setAttribute("data-theme", t); store("pf_theme", t); }
+  theme(store("pf_theme") || "dark");
+
+  function query(extra) {
+    var q = new URLSearchParams();
+    q.set("board", state.board);
+    if (state.platforms.length) q.set("platforms", state.platforms.join(","));
+    if (state.type) q.set("type", state.type);
+    if (state.lang) q.set("lang", state.lang);
+    if (state.genre) q.set("genre", state.genre);
+    if (extra) for (var k in extra) q.set(k, extra[k]);
+    return q.toString();
+  }
+
+  // ---------- რენდერი -----------------------------------------------
+  var feedEl = $("feed");
+  var cards = new Map();   // id -> {root, refs}
+
+  function buildCard(it) {
+    var root = el("article", "card fresh");
+    root.dataset.id = it.id;
+
+    var media = el("div", "media");
+    var href = safeHref(it.url);
+    var thumb = safeHref(it.thumb_url);
+    if (thumb) {
+      var img = el("img");
+      img.loading = "lazy"; img.decoding = "async"; img.alt = ""; img.referrerPolicy = "no-referrer";
+      img.src = thumb;
+      img.addEventListener("error", function () { img.remove(); media.insertBefore(el("div", "ph", "▶"), media.firstChild); });
+      media.appendChild(img);
+    } else {
+      media.appendChild(el("div", "ph", it.type === "video" ? "▶" : "✦"));
+    }
+    var rank = el("span", "rank", "");
+    media.appendChild(rank);
+    var embed = it.platform === "youtube" ? it.embed_url : null;
+    if (embed && embed.indexOf("https://www.youtube-nocookie.com/embed/") === 0) {
+      var play = el("button", "play");
+      play.type = "button"; play.setAttribute("aria-label", T.play);
+      play.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l15 9-15 9z" fill="currentColor"/></svg>';
+      play.addEventListener("click", function () {
+        var f = el("iframe");
+        f.src = embed + "?autoplay=1&rel=0";
+        f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+        f.referrerPolicy = "strict-origin-when-cross-origin";
+        f.title = it.title || "video";
+        media.textContent = "";
+        media.appendChild(f);
+      });
+      media.appendChild(play);
+    }
+    root.appendChild(media);
+
+    var body = el("div", "body");
+    var meta = el("div", "meta");
+    var badge = el("span", "badge " + it.platform);
+    badge.appendChild(el("i"));
+    badge.appendChild(document.createTextNode(PLATFORM_NAME[it.platform] || it.platform));
+    meta.appendChild(badge);
+    if (it.venue) meta.appendChild(el("span", null, it.venue));
+    if (it.author) {
+      var ah = safeHref(it.author_url);
+      if (ah) { var a = el("a", null, it.author); a.href = ah; a.target = "_blank"; a.rel = "noopener noreferrer"; meta.appendChild(a); }
+      else meta.appendChild(el("span", null, it.author));
+    }
+    var age = el("span", "age", ago(it.published_at));
+    age.dataset.ts = it.published_at;
+    meta.appendChild(age);
+    if (it.genre && it.genre !== "other" && T["g_" + it.genre]) meta.appendChild(el("span", "tag", T["g_" + it.genre]));
+    var prov = el("span", "tag prov", "new");
+    prov.hidden = !it.provisional;
+    meta.appendChild(prov);
+    body.appendChild(meta);
+
+    var h = el("h2", "title");
+    if (href) { var l = el("a", null, it.title || href); l.href = href; l.target = "_blank"; l.rel = "noopener noreferrer"; h.appendChild(l); }
+    else h.textContent = it.title || "";
+    body.appendChild(h);
+
+    var stats = el("div", "stats");
+    var refs = { rank: rank, prov: prov, stats: stats, also: null };
+    body.appendChild(stats);
+    root.appendChild(body);
+    setTimeout(function () { root.classList.remove("fresh"); }, 700);
+    return { root: root, refs: refs };
+  }
+
+  function stat(parent, value, label) {
+    if (value == null) return;
+    var s = el("span");
+    s.appendChild(el("b", null, fmt(value)));
+    s.appendChild(document.createTextNode(" " + label));
+    parent.appendChild(s);
+  }
+
+  function updateCard(c, it) {
+    var st = it.stats || {};
+    var box = c.refs.stats;
+    box.textContent = "";
+    var r = it.rate;
+    if (r) {
+      var v = r.views >= 1 ? ["views", r.views] : r.likes >= 1 ? ["likes", r.likes] : r.comments >= 1 ? ["comments", r.comments] : null;
+      if (v) box.appendChild(el("span", "rate", "+" + fmt(v[1]) + T.perHour + " " + T[v[0]]));
+    }
+    stat(box, st.views, T.views);
+    stat(box, st.likes, T.likes);
+    stat(box, st.comments, T.comments);
+    if (it.also && it.also.length) {
+      var also = el("span", "tag", T.also + ": " + it.also.map(function (x) { return PLATFORM_NAME[x.platform] || x.platform; }).join(", "));
+      box.appendChild(also);
+    }
+    c.refs.prov.hidden = !it.provisional;
+  }
+
+  function order() {
+    var seen = new Set(state.head);
+    return state.head.concat(state.tail.filter(function (id) { return !seen.has(id); }));
+  }
+
+  function render() {
+    var ids = order();
+    var want = new Set(ids);
+    cards.forEach(function (c, id) { if (!want.has(id)) { c.root.remove(); cards.delete(id); } });
+    var prev = null;
+    ids.forEach(function (id, idx) {
+      var it = state.items.get(id);
+      if (!it) return;
+      var c = cards.get(id);
+      if (!c) { c = buildCard(it); cards.set(id, c); }
+      updateCard(c, it);
+      c.refs.rank.textContent = String(idx + 1);
+      var expected = prev ? prev.nextSibling : feedEl.firstChild;
+      if (c.root !== expected) feedEl.insertBefore(c.root, expected);
+      prev = c.root;
+    });
+    var empty = $("empty");
+    empty.hidden = ids.length > 0;
+    if (!empty.hidden && !empty.firstChild) {
+      empty.appendChild(el("strong", null, T.emptyTitle));
+      empty.appendChild(document.createTextNode(T.emptyBody));
+    }
+  }
+
+  function refreshStatsOnly(map) {
+    Object.keys(map).forEach(function (k) {
+      var id = Number(k), it = state.items.get(id);
+      if (!it) return;
+      it.stats = map[k].stats; it.rate = map[k].rate;
+      var c = cards.get(id);
+      if (c) updateCard(c, it);
+    });
+  }
+
+  function setNote(provisional) {
+    var n = $("note");
+    n.hidden = !provisional;
+    n.textContent = provisional ? T.warming : "";
+  }
+
+  // ---------- მონაცემების ჩატვირთვა ----------------------------------
+  function absorb(list) { list.forEach(function (it) { state.items.set(it.id, it); }); }
+
+  function loadFeed() {
+    var token = ++state.token;
+    state.loading = true; state.busyFeed = true; setLive("busy", T.loading); renderStatus();
+    return fetch("/api/v1/feed?" + query(), { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (d) {
+        if (token !== state.token) return;
+        state.total = d.total; state.items.clear(); absorb(d.items);
+        state.head = d.items.map(function (i) { return i.id; });
+        state.tail = []; state.next = d.next_cursor; state.pending = null;
+        hideBanner(); setNote(d.provisional);
+        render();
+      })
+      .catch(function () { setLive("off", T.error); })
+      .then(function () { state.loading = false; state.busyFeed = false; if (state.es) setLive("on", T.live); renderStatus(); });
+  }
+
+  function loadMore() {
+    if (state.loading || !state.next) return;
+    state.loading = true;
+    var token = state.token;
+    fetch("/api/v1/feed?" + query({ cursor: state.next }))
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (d) {
+        if (token !== state.token) return;
+        absorb(d.items);
+        d.items.forEach(function (i) { state.tail.push(i.id); });
+        state.next = d.next_cursor;
+        render();
+      })
+      .catch(function () { /* შემდეგი სქროლი ხელახლა სცდის */ })
+      .then(function () { state.loading = false; });
+  }
+
+  // ---------- SSE ----------------------------------------------------
+  function setLive(st, text) {
+    $("live").dataset.state = st;
+    $("live").title = text;
+    $("liveText").textContent = text;
+  }
+  var banner = $("banner");
+  function hideBanner() { banner.hidden = true; state.pending = null; }
+  function showBanner(n) {
+    banner.textContent = T.newer + (n ? " (" + n + ")" : "");
+    banner.hidden = false;
+  }
+  banner.addEventListener("click", function () {
+    if (state.pending) applyHead(state.pending);
+    hideBanner();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
+  function applyHead(d) {
+    state.head = d.ids.filter(function (id) { return state.items.has(id); });
+    setNote(d.provisional);
+    render();
+  }
+
+  function onRank(ev) {
+    var d = JSON.parse(ev.data);
+    state.rankedAtClient = Date.now();
+    absorb(d.new || []);
+    refreshStatsOnly(d.stats || {});
+    var same = d.ids.length === state.head.length && d.ids.every(function (id, i) { return id === state.head[i]; });
+    if (same) { state.pending = null; hideBanner(); return; }
+    if (window.scrollY > 160) {
+      state.pending = d;
+      var fresh = d.ids.filter(function (id) { return state.head.indexOf(id) < 0; }).length;
+      showBanner(fresh);
+    } else {
+      applyHead(d);
+    }
+  }
+
+  function connect() {
+    disconnect();
+    if (state.paused || !window.EventSource) { if (state.paused) setLive("off", T.paused); return; }
+    setLive("off", T.reconnecting);
+    var es = new EventSource("/api/v1/stream?" + query());
+    es.addEventListener("rank", onRank);
+    es.onopen = function () { setLive("on", T.live); };
+    es.onerror = function () { setLive("off", T.reconnecting); };   // EventSource თავად ცდილობს თავიდან
+    state.es = es;
+  }
+  function disconnect() { if (state.es) { state.es.close(); state.es = null; } }
+
+  // ---------- კონტროლები ---------------------------------------------
+  function reload() { savePrefs(); loadFeed().then(connect); }
+
+  function syncControls() {
+    document.querySelectorAll("#boards button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.board === state.board)); });
+    document.querySelectorAll("#chips .chip").forEach(function (b) { b.setAttribute("aria-pressed", String(state.platforms.indexOf(b.dataset.platform) >= 0)); });
+    $("type").value = state.type; $("lang").value = state.lang; $("genre").value = state.genre;
+  }
+  document.querySelectorAll("#boards button").forEach(function (b) {
+    b.addEventListener("click", function () { state.board = b.dataset.board; syncControls(); reload(); });
+  });
+  document.querySelectorAll("#chips .chip").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var p = b.dataset.platform, i = state.platforms.indexOf(p);
+      if (i >= 0) state.platforms.splice(i, 1); else state.platforms.push(p);
+      syncControls(); reload();
+    });
+  });
+  $("type").addEventListener("change", function (e) { state.type = e.target.value; reload(); });
+  $("genre").addEventListener("change", function (e) { state.genre = e.target.value; reload(); });
+  $("lang").addEventListener("change", function (e) { state.lang = e.target.value; reload(); });
+  $("pause").addEventListener("click", function () {
+    state.paused = !state.paused;
+    var b = $("pause");
+    b.setAttribute("aria-pressed", String(state.paused));
+    b.textContent = state.paused ? T.resume : T.pause;
+    if (state.paused) { disconnect(); setLive("off", T.paused); } else { reload(); }
+  });
+  $("theme").addEventListener("click", function () {
+    theme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
+  });
+
+  // ტექსტების ლოკალიზაცია
+  document.querySelectorAll("[data-i18n]").forEach(function (n) { if (T[n.dataset.i18n]) n.textContent = T[n.dataset.i18n]; });
+  $("pause").textContent = T.pause;
+
+  // უსასრულო სქროლი
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(function (es) { if (es[0].isIntersecting) loadMore(); }, { rootMargin: "600px" }).observe($("sentinel"));
+  }
+
+  // პლატფორმების სტატუსი + განახლების ინდიკატორი
+  var plat = null;
+  function clock(ts) { var d = new Date(ts * 1000); return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
+  function inMin(ts, now) { var s = ts - now; if (s <= 0) return "…"; return s < 90 ? s + " " + (lang === "ka" ? "წმ" : "s") : Math.round(s / 60) + " " + (lang === "ka" ? "წთ" : "min"); }
+
+  function renderStatus() {
+    var bar = $("statusbar");
+    bar.textContent = "";
+    var shown = el("span", "item");
+    var sp = el("i", "spin"); if (state.busyFeed) sp.classList.add("on");
+    shown.appendChild(sp);
+    shown.appendChild(document.createTextNode(T.shown + ": "));
+    shown.appendChild(el("b", null, state.total == null ? "–" : String(state.total)));
+    bar.appendChild(shown);
+    if (!plat) return;
+    var anyBusy = false;
+    plat.platforms.forEach(function (p) {
+      if (!PLATFORM_NAME[p.platform]) return;
+      var busy = p.last_fetch_at && plat.now - p.last_fetch_at <= 8;
+      anyBusy = anyBusy || busy;
+      var chip = document.querySelector('#chips .chip[data-platform="' + p.platform + '"]');
+      if (chip) {
+        chip.dataset.busy = busy ? "1" : "0";
+        chip.dataset.state = !p.enabled ? "off" : (p.paused_until > plat.now || p.consecutive_failures > 0 || p.note) ? "warn" : "ok";
+        chip.title = p.note || p.last_error || "";
+      }
+      var it = el("span", "item" + ((p.note || p.paused_until > plat.now) ? " warn" : ""));
+      var s2 = el("i", "spin"); if (busy) s2.classList.add("on");
+      it.appendChild(s2);
+      it.appendChild(el("b", null, PLATFORM_NAME[p.platform]));
+      var parts = [p.items_24h + " " + T.items + " / " + T.inDb];
+      if (p.last_fetch_at) parts.push(T.updated + " " + clock(p.last_fetch_at));
+      if (p.extra && p.extra.next_update_at && !busy) parts.push(T.next + " " + inMin(p.extra.next_update_at, plat.now));
+      if (p.extra && p.extra.quota_budget) parts.push(T.quota + " " + p.extra.quota_used + "/" + p.extra.quota_budget);
+      it.appendChild(document.createTextNode(" · " + parts.join(" · ")));
+      bar.appendChild(it);
+      if (p.note || (p.paused_until > plat.now)) {
+        bar.appendChild(el("span", "item warn", "⚠ " + (p.note || p.last_error)));
+      }
+    });
+    var ranking = plat.ranked_at && plat.now - plat.ranked_at <= 3;
+    if (!state.paused && !state.busyFeed) setLive(anyBusy || ranking ? "busy" : (state.es ? "on" : "off"), anyBusy || ranking ? T.updating : (state.es ? T.live : T.reconnecting));
+  }
+
+  function loadPlatforms() {
+    fetch("/api/v1/platforms", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
+      plat = d; renderStatus();
+    }).catch(function () { /* სტატუსი არასავალდებულოა */ });
+  }
+
+  // ასაკის განახლება
+  setInterval(function () {
+    document.querySelectorAll(".age").forEach(function (n) { n.textContent = ago(Number(n.dataset.ts)); });
+  }, 60000);
+  setInterval(function () { if (!document.hidden) loadPlatforms(); }, 4000);
+
+  syncControls();
+  loadFeed().then(connect);
+  loadPlatforms();
+})();

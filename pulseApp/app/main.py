@@ -1,0 +1,246 @@
+"""FastAPI აპლიკაცია: /api/v1/feed, /item/{id}, /stream (SSE), /platforms, /healthz, /metrics + სტატიკური ფრონტი."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from contextlib import asynccontextmanager
+from typing import Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import MutableHeaders
+
+from .config import ROOT, Config, load_config
+from .genres import GENRES
+from .hub import parse_platforms
+from .services import Services
+
+log = logging.getLogger("pulsefeed.api")
+
+Genre = Literal["news", "sports", "music", "gaming", "entertainment", "comedy", "tech", "science", "education", "lifestyle", "animals", "other"]
+assert set(Genre.__args__) == set(GENRES)
+WEB_DIR = ROOT / "web"
+SSE_HEARTBEAT_S = 20
+
+CSP = (
+    "default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'; "
+    "connect-src 'self'; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; "
+    "frame-ancestors 'none'"
+)
+
+
+class SecurityHeaders:
+    """წმინდა ASGI middleware (BaseHTTPMiddleware SSE-ს აფუჭებს)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        is_static = not scope["path"].startswith(("/api/", "/metrics", "/healthz"))
+
+        async def wrapped(message):
+            if message["type"] == "http.response.start":
+                h = MutableHeaders(scope=message)
+                if is_static:
+                    # ბრაუზერი ყოველთვის ამოწმებს (ETag), ამიტომ განახლების მერე ძველი app.js არ დარჩება ქეშში
+                    h["Cache-Control"] = "no-cache"
+                h.setdefault("Content-Security-Policy", CSP)
+                h.setdefault("X-Content-Type-Options", "nosniff")
+                h.setdefault("Referrer-Policy", "no-referrer")
+            await send(message)
+
+        await self.app(scope, receive, wrapped)
+
+
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def create_app(cfg: Config | None = None, start_background: bool = True) -> FastAPI:
+    cfg = cfg or load_config()
+    svc = Services(cfg)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if start_background:
+            await svc.start()
+        yield
+        if start_background:
+            await svc.stop()
+
+    app = FastAPI(title="PulseFeed", version="1.0", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.svc = svc
+    app.add_middleware(SecurityHeaders)
+
+    async def rate_limit(request: Request) -> None:
+        if not svc.hub.allow(client_ip(request), cfg.rate_ip_per_min):
+            raise HTTPException(429, "too many requests", headers={"Retry-After": "30"})
+
+    # ------------------------------------------------------------------
+    @app.get("/healthz")
+    async def healthz():
+        try:
+            await asyncio.to_thread(svc.db.one, "SELECT 1")
+            db_ok = True
+        except Exception:
+            db_ok = False
+        body = {"ok": db_ok, "gen": svc.hub.gen, "ranked_age_s": int(time.time()) - svc.hub.generated_at if svc.hub.gen else None}
+        return JSONResponse(body, status_code=200 if db_ok else 503)
+
+    @app.get("/metrics", response_class=PlainTextResponse)
+    async def metrics():
+        svc.metrics.gauge("sse_connections", sum(svc.hub.sse_count.values()))
+        return svc.metrics.render()
+
+    # ------------------------------------------------------------------
+    @app.get("/api/v1/feed", dependencies=[Depends(rate_limit)])
+    async def feed(
+        response: Response,
+        board: Literal["hot", "day"] = "hot",
+        platforms: str | None = Query(None, max_length=100),
+        itype: Literal["video", "photo", "post", "text"] | None = Query(None, alias="type"),
+        lang: str | None = Query(None, max_length=8),
+        genre: Genre | None = None,
+        cursor: str | None = Query(None, max_length=20),
+        limit: int = Query(cfg.page_size, ge=1, le=cfg.page_size),
+    ):
+        offset = 0
+        if cursor:
+            if not cursor.isdigit():
+                raise HTTPException(422, "bad cursor")
+            offset = int(cursor)
+        lst = svc.hub.filtered(board, parse_platforms(platforms), itype, lang, genre)
+        page = lst[offset: offset + limit]
+        nxt = str(offset + limit) if offset + limit < len(lst) else None
+        response.headers["Cache-Control"] = "public, max-age=5"
+        return {
+            "items": page, "next_cursor": nxt, "generated_at": svc.hub.generated_at,
+            "gen": svc.hub.gen, "total": len(lst),
+            "provisional": board == "hot" and any(e["provisional"] for e in lst[:cfg.page_size]),
+        }
+
+    @app.get("/api/v1/item/{item_id}", dependencies=[Depends(rate_limit)])
+    async def item(item_id: int, response: Response):
+        def load():
+            row = svc.db.one(
+                "SELECT i.*, sc.velocity, sc.score, sc.z FROM items i LEFT JOIN scores sc ON sc.item_id=i.id WHERE i.id=?",
+                (item_id,),
+            )
+            if not row:
+                return None
+            snaps = svc.db.query(
+                "SELECT taken_at, views, likes, comments, shares FROM snapshots WHERE item_id=? ORDER BY taken_at",
+                (item_id,),
+            )
+            return row, snaps
+
+        found = await asyncio.to_thread(load)
+        if not found:
+            raise HTTPException(404, "not found")
+        row, snaps = found
+        step = max(1, len(snaps) // 120)
+        series = [dict(s) for s in snaps[::step]]
+        if snaps and series[-1]["taken_at"] != snaps[-1]["taken_at"]:
+            series.append(dict(snaps[-1]))
+        response.headers["Cache-Control"] = "public, max-age=10"
+        return {
+            "id": row["id"], "platform": row["platform"], "type": row["type"], "url": row["url"],
+            "title": row["title"], "author": row["author"], "author_url": row["author_url"],
+            "venue": row["venue"], "thumb_url": row["thumb_url"], "embed_url": row["embed_url"],
+            "published_at": row["published_at"], "first_seen_at": row["first_seen_at"],
+            "duplicate_of": row["dup_of"], "velocity": row["velocity"], "score": row["score"],
+            "snapshots": series,
+        }
+
+    @app.get("/api/v1/platforms", dependencies=[Depends(rate_limit)])
+    async def platforms_status():
+        now = int(time.time())
+        counts = await asyncio.to_thread(
+            svc.db.query, "SELECT platform, COUNT(*) c FROM items WHERE first_seen_at>=? GROUP BY platform", (now - 86400,)
+        )
+        per_platform = {r["platform"]: r["c"] for r in counts}
+        top20: dict[str, int] = {}
+        for e in svc.hub.entries["hot"][:20]:
+            top20[e["platform"]] = top20.get(e["platform"], 0) + 1
+        names = sorted(set(per_platform) | set(svc.status))
+        out = []
+        for name in names:
+            st = svc.status.get(name)
+            out.append({
+                "platform": name,
+                "enabled": st.enabled if st else True,
+                "note": st.note if st else "",
+                "last_ok": st.last_ok if st else 0,
+                "last_error": st.last_error if st else "",
+                "consecutive_failures": st.consecutive_failures if st else 0,
+                "paused_until": st.paused_until if st else 0,
+                "items_24h": per_platform.get(name, 0),
+                "hot_top20": top20.get(name, 0),
+                "last_fetch_at": st.last_fetch_at if st else 0,
+                "extra": st.extra if st else {},
+            })
+        p95 = svc.metrics.latency_p95()
+        return {"platforms": out, "discovery_to_feed_p95_s": None if p95 is None else round(p95, 1), "now": now,
+                "ranked_at": svc.hub.generated_at, "rank_interval_s": cfg.rank_interval_s}
+
+    # ------------------------------------------------------------------
+    @app.get("/api/v1/stream")
+    async def stream(
+        request: Request,
+        board: Literal["hot", "day"] = "hot",
+        platforms: str | None = Query(None, max_length=100),
+        itype: Literal["video", "photo", "post", "text"] | None = Query(None, alias="type"),
+        lang: str | None = Query(None, max_length=8),
+        genre: Genre | None = None,
+    ):
+        ip = client_ip(request)
+        if svc.hub.sse_count[ip] >= cfg.sse_max_per_ip:
+            raise HTTPException(429, "too many streams", headers={"Retry-After": "30"})
+        svc.hub.sse_count[ip] += 1
+        plat = parse_platforms(platforms)
+
+        async def gen():
+            hub = svc.hub
+            known: set[int] = set()
+            last_gen = -1
+            try:
+                yield "retry: 3000\n\n"
+                while True:
+                    ev = hub.event               # ჯერ ვიღებთ event-ს, მერე ვამოწმებთ gen-ს → გამოქვეყნება არ დაგვეკარგება
+                    if hub.gen != last_gen:
+                        last_gen = hub.gen
+                        lst = hub.filtered(board, plat, itype, lang, genre)[: cfg.page_size]
+                        new = [e for e in lst if e["id"] not in known]
+                        known = {e["id"] for e in lst} | known
+                        if len(known) > 5000:
+                            known = {e["id"] for e in lst}
+                            new = list(lst)
+                        data = {
+                            "gen": last_gen, "generated_at": hub.generated_at,
+                            "ids": [e["id"] for e in lst], "new": new,
+                            "stats": {str(e["id"]): {"stats": e["stats"], "rate": e["rate"]} for e in lst},
+                            "provisional": any(e["provisional"] for e in lst),
+                        }
+                        yield f"id: {last_gen}\nevent: rank\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
+                    try:
+                        await asyncio.wait_for(ev.wait(), SSE_HEARTBEAT_S)
+                    except asyncio.TimeoutError:
+                        yield ": ping\n\n"
+            finally:
+                svc.hub.sse_count[ip] -= 1
+
+        return StreamingResponse(
+            gen(), media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
+        )
+
+    if WEB_DIR.is_dir():
+        app.mount("/", StaticFiles(directory=str(WEB_DIR), html=True), name="web")
+    return app

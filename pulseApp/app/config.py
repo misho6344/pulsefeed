@@ -1,0 +1,125 @@
+"""კონფიგურაცია: ყველაფერი გარემოს ცვლადებიდან ან .env ფაილიდან. წონები და ზღვრები აქაა, კოდში არა."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+DEFAULT_REDDIT_SOURCES = (
+    "all/rising", "all/hot", "popular/hot",
+    "worldnews/hot", "technology/hot", "science/hot", "videos/hot",
+    "gaming/hot", "movies/hot", "sports/hot", "music/hot", "space/hot",
+)
+
+DEFAULT_WEIGHTS = {"youtube": 1.0, "reddit": 1.0}
+
+
+def _load_dotenv(path: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    if not path.is_file():
+        return out
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        val = val.split(" #", 1)[0].strip().strip('"').strip("'")
+        out[key.strip()] = val
+    return out
+
+
+def _bool(v: str) -> bool:
+    return v.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _csv(v: str) -> tuple[str, ...]:
+    return tuple(x.strip() for x in v.split(",") if x.strip())
+
+
+def _weights(v: str) -> dict[str, float]:
+    out = dict(DEFAULT_WEIGHTS)
+    for part in _csv(v):
+        name, _, num = part.partition(":")
+        try:
+            out[name.strip().lower()] = float(num)
+        except ValueError:
+            continue
+    return out
+
+
+@dataclass(frozen=True)
+class Config:
+    # --- სერვერი
+    host: str = "127.0.0.1"
+    port: int = 8000
+    db_path: str = str(ROOT / "data" / "pulsefeed.db")
+    demo: bool = False
+
+    # --- YouTube
+    yt_api_key: str = ""
+    yt_regions: tuple[str, ...] = ("US", "GB", "DE", "IN", "BR", "GE")
+    yt_daily_budget: int = 9000          # ოფიციალური ლიმიტი 10 000; 1000 რეზერვია
+    yt_discover_s: int = 600
+    yt_refresh_s: int = 300
+    yt_refresh_max: int = 150
+
+    # --- Reddit
+    reddit_sources: tuple[str, ...] = DEFAULT_REDDIT_SOURCES
+    reddit_poll_s: int = 300
+    reddit_client_id: str = ""
+    reddit_client_secret: str = ""
+    reddit_user_agent: str = "pulsefeed/1.0 (personal self-hosted aggregator)"
+
+    # --- რანჟირება
+    weights: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
+    ema_alpha: float = 0.4
+    gravity: float = 1.5
+    min_samples: int = 2
+    rank_interval_s: int = 30
+    hot_fresh_min: int = 45              # დაფაზე მხოლოდ ისინი, ვისი სტატისტიკა ამაზე ახალია
+    hot_ttl_h: int = 26                  # "დღის" დაფის ფანჯარა
+    max_age_h: int = 168                 # ამაზე ძველი პოსტი დაფაზე არ ჩანს
+    author_cap: int = 3
+    author_cap_window: int = 100
+    board_size: int = 300
+    page_size: int = 60
+
+    # --- API
+    rate_ip_per_min: int = 120
+    sse_max_per_ip: int = 3
+    nsfw_filter: bool = True
+    retention_days: int = 14
+    snapshot_retention_days: int = 7
+
+
+def load_config(**overrides) -> Config:
+    env = {**_load_dotenv(ROOT / ".env"), **os.environ}
+    g = env.get
+    cfg = Config(
+        host=g("HOST", "127.0.0.1"),
+        port=int(g("PORT", "8000")),
+        db_path=g("DB_PATH", str(ROOT / "data" / "pulsefeed.db")),
+        demo=_bool(g("PULSEFEED_DEMO", "0")),
+        yt_api_key=g("YT_API_KEY", "").strip(),
+        yt_regions=_csv(g("YT_REGIONS", "US,GB,DE,IN,BR,GE")),
+        yt_daily_budget=int(g("YT_DAILY_BUDGET", "9000")),
+        yt_discover_s=int(g("YT_DISCOVER_S", "600")),
+        yt_refresh_s=int(g("YT_REFRESH_S", "300")),
+        yt_refresh_max=int(g("YT_REFRESH_MAX", "150")),
+        reddit_sources=_csv(g("REDDIT_SOURCES", "")) or DEFAULT_REDDIT_SOURCES,
+        reddit_poll_s=int(g("REDDIT_POLL_S", "300")),
+        reddit_client_id=g("REDDIT_CLIENT_ID", "").strip(),
+        reddit_client_secret=g("REDDIT_CLIENT_SECRET", "").strip(),
+        reddit_user_agent=g("REDDIT_USER_AGENT", "pulsefeed/1.0 (personal self-hosted aggregator)"),
+        weights=_weights(g("WEIGHTS", "")),
+        gravity=float(g("GRAVITY", "1.5")),
+        min_samples=int(g("MIN_SAMPLES", "2")),
+        rank_interval_s=int(g("RANK_INTERVAL_S", "30")),
+        hot_ttl_h=int(g("HOT_TTL_H", "26")),
+        rate_ip_per_min=int(g("RATE_IP_PER_MIN", "120")),
+        sse_max_per_ip=int(g("SSE_MAX_PER_IP", "3")),
+        nsfw_filter=_bool(g("NSFW_FILTER", "true")),
+    )
+    return replace(cfg, **overrides) if overrides else cfg

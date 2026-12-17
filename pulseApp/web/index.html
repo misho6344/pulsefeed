@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>PulseFeed</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2312161c'/%3E%3Cpath d='M4 17h6l3-9 5 17 3-8h7' fill='none' stroke='%232dd4bf' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#feed" data-i18n="skip">გადასვლა კონტენტზე</a>
+
+<header class="top">
+  <div class="bar">
+    <h1 class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 17h6l3-9 5 17 3-8h7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>PulseFeed</h1>
+
+    <div class="seg" role="group" aria-label="board" id="boards">
+      <button type="button" data-board="hot" aria-pressed="true" data-i18n="hot">ცხელი</button>
+      <button type="button" data-board="day" aria-pressed="false" data-i18n="day">დღის ტოპი</button>
+    </div>
+
+    <div class="chips" role="group" aria-label="platforms" id="chips">
+      <button type="button" class="chip" data-platform="youtube" aria-pressed="false"><i class="dot"></i>YouTube</button>
+      <button type="button" class="chip" data-platform="reddit" aria-pressed="false"><i class="dot"></i>Reddit</button>
+    </div>
+
+    <div class="tools">
+      <select id="type" aria-label="type">
+        <option value="" data-i18n="allTypes">ყველა ტიპი</option>
+        <option value="video" data-i18n="video">ვიდეო</option>
+        <option value="photo" data-i18n="photo">ფოტო</option>
+        <option value="post" data-i18n="post">პოსტი</option>
+        <option value="text" data-i18n="text">ტექსტი</option>
+      </select>
+      <select id="genre" aria-label="genre">
+        <option value="" data-i18n="allGenres">ყველა ჟანრი</option>
+        <option value="news" data-i18n="g_news">ახალი ამბები</option>
+        <option value="sports" data-i18n="g_sports">სპორტი</option>
+        <option value="music" data-i18n="g_music">მუსიკა</option>
+        <option value="gaming" data-i18n="g_gaming">გეიმინგი</option>
+        <option value="entertainment" data-i18n="g_entertainment">გასართობი</option>
+        <option value="comedy" data-i18n="g_comedy">იუმორი</option>
+        <option value="tech" data-i18n="g_tech">ტექნოლოგიები</option>
+        <option value="science" data-i18n="g_science">მეცნიერება</option>
+        <option value="education" data-i18n="g_education">განათლება</option>
+        <option value="lifestyle" data-i18n="g_lifestyle">ცხოვრების სტილი</option>
+        <option value="animals" data-i18n="g_animals">ცხოველები</option>
+        <option value="other" data-i18n="g_other">სხვა</option>
+      </select>
+      <select id="lang" aria-label="language">
+        <option value="" data-i18n="allLangs">ყველა ენა</option>
+        <option value="ka">ქართული</option>
+        <option value="en">English</option>
+        <option value="ru">Русский</option>
+      </select>
+      <button type="button" id="pause" class="ghost" aria-pressed="false" data-i18n="pause">პაუზა</button>
+      <button type="button" id="theme" class="ghost" data-i18n="theme">თემა</button>
+      <span class="live" id="live" role="status" title=""><i class="dot"></i><span id="liveText">…</span></span>
+    </div>
+  </div>
+</header>
+
+<div class="statusbar" id="statusbar" role="status" aria-live="off"></div>
+
+<div class="banner-wrap" aria-live="polite">
+  <button type="button" id="banner" class="banner" hidden></button>
+</div>
+
+<main id="feed-wrap">
+  <p id="note" class="note" hidden></p>
+  <div id="feed" class="grid" tabindex="-1"></div>
+  <div id="empty" class="empty" hidden></div>
+  <div id="sentinel" aria-hidden="true"></div>
+</main>
+
+<footer class="foot">
+  <span data-i18n="footer">კონტენტი ეკუთვნის შესაბამის ავტორებს. ტრეკინგი, cookie და ანალიტიკა არ გამოიყენება.</span>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

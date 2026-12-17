@@ -1,0 +1,137 @@
+from dataclasses import replace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from tests.conftest import NOW, add_item, add_snap
+
+
+def populate(svc, n_yt=5, n_rd=5):
+    db = svc.db
+    for k in range(n_yt):
+        i = add_item(db, "youtube", f"y{k}", published=NOW - 3600, author=f"yc{k}", itype="video")
+        for s in range(4):
+            add_snap(db, i, NOW - 1800 + s * 600, views=1000 * (k + 1) * (s + 1), likes=50 * (s + 1) * (k + 1), comments=5)
+    for k in range(n_rd):
+        i = add_item(db, "reddit", f"r{k}", published=NOW - 3600, author=f"ru{k}", itype="photo" if k % 2 else "text")
+        db.execute("UPDATE items SET lang=? WHERE id=?", ("ka" if k == 0 else "en", i))
+        for s in range(4):
+            add_snap(db, i, NOW - 1800 + s * 600, likes=20 * (k + 1) * (s + 1), comments=3)
+    boards = svc.ranker.run_once(now=NOW)
+    svc.hub.publish(boards.hot, boards.day, boards.provisional)
+
+
+@pytest.fixture
+def client(cfg):
+    app = create_app(cfg, start_background=False)
+    populate(app.state.svc)
+    return TestClient(app)
+
+
+def test_feed_basic(client):
+    r = client.get("/api/v1/feed")
+    assert r.status_code == 200
+    d = r.json()
+    assert len(d["items"]) == 10 and d["total"] == 10 and d["next_cursor"] is None and d["provisional"] is False
+    assert r.headers["cache-control"] == "public, max-age=5"
+    first = d["items"][0]
+    for key in ("id", "platform", "type", "url", "title", "stats", "rate", "score", "also", "published_at"):
+        assert key in first
+    scores = [e["score"] for e in d["items"]]
+    assert scores == sorted(scores, reverse=True)
+
+
+def test_feed_filters(client):
+    assert {e["platform"] for e in client.get("/api/v1/feed?platforms=yt").json()["items"]} == {"youtube"}
+    assert {e["platform"] for e in client.get("/api/v1/feed?platforms=rd,youtube").json()["items"]} == {"youtube", "reddit"}
+    assert client.get("/api/v1/feed?platforms=facebook").json()["items"] == []
+    assert {e["type"] for e in client.get("/api/v1/feed?type=photo").json()["items"]} == {"photo"}
+    assert [e["lang"] for e in client.get("/api/v1/feed?lang=ka").json()["items"]] == ["ka"]
+
+
+def test_feed_pagination(client):
+    p1 = client.get("/api/v1/feed?limit=4").json()
+    assert len(p1["items"]) == 4 and p1["next_cursor"] == "4"
+    p2 = client.get("/api/v1/feed?limit=4&cursor=4").json()
+    p3 = client.get("/api/v1/feed?limit=4&cursor=8").json()
+    ids = [e["id"] for p in (p1, p2, p3) for e in p["items"]]
+    assert len(ids) == 10 and len(set(ids)) == 10 and p3["next_cursor"] is None
+
+
+def test_feed_validation(client):
+    assert client.get("/api/v1/feed?board=weekly").status_code == 422
+    assert client.get("/api/v1/feed?type=gif").status_code == 422
+    assert client.get("/api/v1/feed?cursor=abc").status_code == 422
+    assert client.get("/api/v1/feed?cursor=-1").status_code == 422
+    assert client.get("/api/v1/feed?limit=0").status_code == 422
+    assert client.get("/api/v1/feed?limit=1000").status_code == 422
+    assert client.get("/api/v1/feed?cursor=99999").json()["items"] == []
+
+
+def test_day_board(client):
+    d = client.get("/api/v1/feed?board=day").json()
+    assert len(d["items"]) == 10
+
+
+def test_item_endpoint(client):
+    some = client.get("/api/v1/feed").json()["items"][0]
+    d = client.get(f"/api/v1/item/{some['id']}").json()
+    assert d["id"] == some["id"] and len(d["snapshots"]) == 4 and d["title"] == some["title"]
+    assert client.get("/api/v1/item/999999").status_code == 404
+    assert client.get("/api/v1/item/abc").status_code == 422
+
+
+def test_healthz_metrics_platforms(client):
+    h = client.get("/healthz")
+    assert h.status_code == 200 and h.json()["ok"] is True
+    assert "pulsefeed_board_size_hot" in client.get("/metrics").text
+    p = client.get("/api/v1/platforms").json()
+    assert {x["platform"] for x in p["platforms"]} == {"youtube", "reddit"}
+    assert all(x["hot_top20"] >= 1 and "last_fetch_at" in x for x in p["platforms"])
+    assert p["ranked_at"] == client.app.state.svc.hub.generated_at and p["rank_interval_s"] == 30
+
+
+def test_security_headers_and_static(client):
+    r = client.get("/")
+    assert r.status_code == 200 and "PulseFeed" in r.text
+    assert "script-src 'self'" in r.headers["content-security-policy"]
+    assert r.headers["x-content-type-options"] == "nosniff" and r.headers["referrer-policy"] == "no-referrer"
+    assert client.get("/app.js").status_code == 200 and client.get("/style.css").status_code == 200
+    assert "set-cookie" not in r.headers
+    assert client.get("/app.js").headers["cache-control"] == "no-cache"
+    assert client.get("/api/v1/feed").headers["cache-control"] == "public, max-age=5"
+
+
+def test_no_docs_exposed(client):
+    assert client.get("/docs").status_code == 404
+    assert client.get("/openapi.json").status_code == 404
+
+
+def test_rate_limit(cfg):
+    app = create_app(replace(cfg, rate_ip_per_min=5), start_background=False)
+    populate(app.state.svc, 1, 1)
+    c = TestClient(app)
+    codes = [c.get("/api/v1/feed").status_code for _ in range(7)]
+    assert codes[:5] == [200] * 5 and codes[5:] == [429, 429]
+    assert c.get("/healthz").status_code == 200           # ინფრასტრუქტურა ლიმიტს არ ექვემდებარება
+
+
+def test_empty_feed_is_valid(cfg):
+    c = TestClient(create_app(cfg, start_background=False))
+    d = c.get("/api/v1/feed").json()
+    assert d["items"] == [] and d["next_cursor"] is None
+
+
+def test_maintenance_retention(cfg):
+    app = create_app(cfg, start_background=False)
+    svc = app.state.svc
+    old = add_item(svc.db, "reddit", "old", published=NOW - 20 * 86400, first_seen=NOW - 20 * 86400)
+    new = add_item(svc.db, "reddit", "new", published=NOW - 100, first_seen=NOW - 100)
+    add_snap(svc.db, old, NOW - 20 * 86400, likes=1)
+    add_snap(svc.db, new, NOW - 8 * 86400, likes=1)
+    add_snap(svc.db, new, NOW - 100, likes=2)
+    info = svc.maintenance_sync(now=NOW)
+    assert info["items_deleted"] == 1
+    assert svc.db.one("SELECT COUNT(*) c FROM items")["c"] == 1
+    assert svc.db.one("SELECT COUNT(*) c FROM snapshots")["c"] == 1
