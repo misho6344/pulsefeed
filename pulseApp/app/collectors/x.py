@@ -1,74 +1,175 @@
-"""X (Twitter): პროფილის ტაიმლაინი syndication-ის საჯარო გვერდიდან (__NEXT_DATA__), გასაღების გარეშე.
-
-ბრიფიდან: Nitter, Basic Display API და უფასო X API არ გამოიყენება (მკვდარია ან გასაღებს საჭიროებს)."""
+"""X-ის საჯარო RSS წყაროები: Twiiit/Nitter mirrors; HTML პროფილის პარსინგი აღარ გამოიყენება."""
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import re
-import time
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from html import unescape
+from html.parser import HTMLParser
+from urllib.parse import urlsplit, urlunsplit
 
 from ..http import RATE, FetchError, fetch_with_policy
 from ..models import RawItem, guess_lang, safe_url
 from .base import BaseCollector
-from .social import clean_caption, extract_balanced, make_raw, parse_x_date, passes_filters, title_from
+from .social import clean_caption, make_raw, passes_filters, title_from
 
 log = logging.getLogger("pulsefeed.x")
-
-BASE = "https://syndication.twitter.com/srv/timeline-profile/screen-name"
 RATE_KEY = "x"
 MIN_INTERVAL_S = 3.0
-NEXT_DATA = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.DOTALL)
+RSS_SOURCES = (
+    "https://twiiit.com/{h}/rss",
+    "https://shitter.privacy2026.st/{h}/rss",
+    "https://nitter.privacydev.net/{h}/rss",
+    "https://nitter.poast.org/{h}/rss",
+)
+STATUS_RE = re.compile(r"/status/(\d+)")
+ARTICLE_RE = re.compile(r"https?://(?:www\.)?civil\.ge/archives/(\d+)", re.I)
+UA = "Mozilla/5.0 (compatible; PulseFeed/1.0; +https://pulsefeed-es7v.onrender.com)"
 
 
-def parse_timeline_html(html: str, username: str, blocked: tuple[str, ...] = (),
-                        max_age_days: int = 30, now: int | None = None) -> list[RawItem]:
-    # VERIFY: props.pageProps.timeline.entries — სტრუქტურა შეიძლება შეიცვალოს.
-    m = NEXT_DATA.search(html)
-    if not m:
-        return []
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower()
+
+
+def _child_text(node: ET.Element, name: str) -> str:
+    for child in list(node):
+        if _local(child.tag) == name.lower():
+            return "".join(child.itertext()).strip()
+    return ""
+
+
+def _dt(raw: str | None) -> datetime | None:
+    if not raw:
+        return None
     try:
-        data = json.loads(m.group(1))
-    except ValueError:
-        return []
-    entries = (((data or {}).get("props") or {}).get("pageProps") or {}).get("timeline", {}).get("entries") or []
-    out: list[RawItem] = []
-    now = int(time.time()) if now is None else int(now)
-    cutoff = now - max(1, max_age_days) * 86400
-    future_limit = now + 5 * 60
-    for e in entries:
-        tweet = ((e or {}).get("content") or {}).get("tweet") or {}
-        tid = tweet.get("id_str")
-        if not tid:
+        value = parsedate_to_datetime(raw.strip())
+    except (TypeError, ValueError, OverflowError):
+        try:
+            value = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+        except (TypeError, ValueError, OverflowError):
+            return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _canonical(url: str | None) -> str | None:
+    value = safe_url(url)
+    if not value:
+        return None
+    parts = urlsplit(value)
+    host = (parts.hostname or "").lower()
+    if host not in {"civil.ge", "www.civil.ge"}:
+        return None
+    path = parts.path.rstrip("/")
+    return urlunsplit(("https", "civil.ge", path, "", ""))
+
+
+def parse_rss_items(xml: str, handle: str, blocked: tuple[str, ...] = (),
+                    max_age_days: int = 30, now: datetime | None = None) -> list[RawItem]:
+    """RSS item-ების დეტერმინისტული პარსინგი; თარიღის გარეშე/მომავლის ელემენტები იფილტრება."""
+    root = ET.fromstring(xml)
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    now = now.astimezone(timezone.utc)
+    cutoff = now - timedelta(days=max(1, min(90, int(max_age_days))))
+    future_limit = now + timedelta(minutes=15)
+    rows: list[tuple[datetime, RawItem]] = []
+    seen: set[str] = set()
+    for node in root.iter():
+        if _local(node.tag) != "item":
             continue
-        caption = clean_caption(tweet.get("full_text") or tweet.get("text") or "")
-        user = tweet.get("user") or {}
-        screen = user.get("screen_name") or username
-        media = (tweet.get("mediaDetails") or [None])[0] or {}
-        thumb = safe_url(media.get("media_url_https"))
-        published = parse_x_date(tweet.get("created_at"))
-        # Reject stale, undated, and implausibly future-dated posts.
-        if published is None or published < cutoff or published > future_limit:
+        link = _child_text(node, "link")
+        description = _child_text(node, "description")
+        published = _dt(_child_text(node, "pubdate") or _child_text(node, "published") or _child_text(node, "updated"))
+        match = STATUS_RE.search(link)
+        if not match or published is None or published > future_limit or published < cutoff:
             continue
-        if not passes_filters(title_from(caption), caption, thumb, blocked):
+        sid = match.group(1)
+        if sid in seen:
             continue
-        out.append(make_raw(
-            platform="x",
-            external_id=tid,
-            url=f"https://x.com/{screen}/status/{tid}",
-            type="video" if media.get("type") == "video" else "photo",
-            published_at=published,
-            title=title_from(caption),
-            body=caption or None,
-            author=user.get("name") or screen,
-            author_url=f"https://x.com/{screen}",
-            thumb_url=thumb,
-            lang=guess_lang(caption),
-            views=None,                       # syndication არ აბრუნებს ნახვებს
-            likes=tweet.get("favorite_count"),
-        ))
-    return out
+        seen.add(sid)
+        body = clean_caption(description)
+        # Twiiit/Nitter descriptions may contain an expanded Civil.ge article link.
+        article_match = ARTICLE_RE.search(unescape(description))
+        canonical = f"https://civil.ge/archives/{article_match.group(1)}" if article_match else None
+        if not passes_filters(title_from(body), body, "https://pbs.twimg.com/media/rss-placeholder.jpg", blocked):
+            continue
+        rows.append((published, make_raw(
+            platform="x", external_id=sid,
+            url=f"https://x.com/{handle}/status/{sid}",
+            canonical_url=canonical,
+            type="post", published_at=int(published.timestamp()),
+            title=title_from(body), body=body or None, author=handle,
+            author_url=f"https://x.com/{handle}", thumb_url=None,
+            lang=guess_lang(body), views=None,
+        )))
+    rows.sort(key=lambda pair: pair[0], reverse=True)
+    return [item for _, item in rows]
+
+
+def _newest(items: list[RawItem]) -> datetime | None:
+    if not items:
+        return None
+    return datetime.fromtimestamp(max(x.published_at for x in items), timezone.utc)
+
+
+async def fetch_posts(client, handle: str, blocked: tuple[str, ...] = (),
+                      max_age_days: int = 30, stale_after_days: int = 3,
+                      now: datetime | None = None, on_attempt=None) -> dict:
+    """ყველა RSS mirror-ს ამოწმებს; ირჩევს უახლესს და არა უბრალოდ პირველ ხელმისაწვდომს."""
+    now = now or datetime.now(timezone.utc)
+    best = None
+    errors = []
+    for template in RSS_SOURCES:
+        url = template.format(h=handle)
+        try:
+            response = await fetch_with_policy(
+                client, url, headers={"User-Agent": UA, "Accept": "application/rss+xml, application/xml;q=0.9, */*;q=0.8"},
+                rate_key=RATE_KEY, retries=0, timeout=15.0, on_attempt=on_attempt,
+            )
+            content_type = response.headers.get("content-type", "").lower()
+            if "html" in content_type and "<rss" not in response.text[:2048].lower():
+                raise ValueError("source returned HTML, not RSS")
+            if "<rss" not in response.text[:4096].lower():
+                raise ValueError("not an RSS document")
+            items = parse_rss_items(response.text, handle, blocked, max_age_days, now)
+            newest = _newest(items)
+            stale = newest is None or (now - newest) >= timedelta(days=stale_after_days)
+            candidate = {"posts": items, "source_url": url, "fetched": len(items),
+                         "newest": newest, "stale": stale}
+            if best is None or (newest or datetime.min.replace(tzinfo=timezone.utc)) > (
+                best["newest"] or datetime.min.replace(tzinfo=timezone.utc)
+            ):
+                best = candidate
+            if not stale:
+                return candidate
+        except Exception as exc:
+            errors.append(f"{url}: {type(exc).__name__}: {exc}")
+            log.warning("X RSS source failed for @%s (%s): %s", handle, url, exc)
+    if best is not None:
+        return best
+    raise RuntimeError("; ".join(errors) or f"no RSS source available for @{handle}")
+
+
+async def collect(handles: tuple[str, ...] | list[str], fetch_one):
+    """ანგარიშები იზოლირებულია: ერთის შეცდომა დანარჩენების შეგროვებას არ წყვეტს."""
+    posts, health = [], []
+    for handle in handles:
+        try:
+            result = await fetch_one(handle)
+            posts.extend(result["posts"])
+            health.append({"account": handle, "ok": True, "fetched": result["fetched"],
+                           "newest": result["newest"].isoformat() if result["newest"] else None,
+                           "stale": result["stale"], "source": result["source_url"]})
+        except Exception as exc:
+            log.exception("X account @%s failed", handle)
+            health.append({"account": handle, "ok": False, "error": str(exc)})
+    return posts, health
 
 
 class XCollector(BaseCollector):
@@ -86,36 +187,34 @@ class XCollector(BaseCollector):
         return True
 
     async def cycle(self) -> int:
-        db = self.svc.db
         cfg = self.svc.cfg
-        due = await asyncio.to_thread(
-            db.query,
-            "SELECT id, external_id FROM sources WHERE platform='x' AND active=1 "
-            "AND last_polled + poll_interval_s <= ? ORDER BY last_polled ASC",
-            (int(time.time()),),
-        )
+        async def one(handle):
+            return await fetch_posts(self.svc.client, handle, cfg.social_blocked_words,
+                                     cfg.x_max_age_days, cfg.x_stale_after_days,
+                                     on_attempt=self.count_request)
+        items, health = await collect(cfg.x_accounts, one)
         total = 0
-        for src in due:
-            try:
-                resp = await fetch_with_policy(
-                    self.svc.client, f"{BASE}/{src['external_id']}",
-                    headers={"Accept": "text/html"}, rate_key=RATE_KEY, retries=1, timeout=8.0,
-                    on_attempt=self.count_request,
-                )
-                items = parse_timeline_html(resp.text, src["external_id"], cfg.social_blocked_words,
-                                             max_age_days=cfg.x_max_age_days)
+        for row in health:
+            if row["ok"]:
                 self.mark(True)
-                if items:
-                    res = await asyncio.to_thread(self.svc.ingestor.ingest, items)
-                    self.status.items_total += res.new
-                    total += len(items)
-            except FetchError as exc:
-                self.mark(False, str(exc))
-                if exc.status in (403, 429):
-                    self.status.note = f"X შეზღუდა მოთხოვნა (HTTP {exc.status}) — შემდეგ ციკლზე ხელახლა ვცდით"
-            finally:
-                await asyncio.to_thread(self._touch, src["id"])
+            else:
+                self.mark(False, row["error"])
+        if items:
+            result = await asyncio.to_thread(self.svc.ingestor.ingest, items)
+            self.status.items_total += result.new
+            total = len(items)
+        civil = await asyncio.to_thread(
+            self.svc.db.one,
+            "SELECT MAX(published_at) AS newest FROM items WHERE platform='civilge'",
+        )
+        civil_newest = civil["newest"] if civil else None
+        for row in health:
+            if not row["ok"]:
+                continue
+            newest = datetime.fromisoformat(row["newest"]) if row["newest"] else None
+            if civil_newest and newest:
+                row["stale_vs_civilge"] = (civil_newest - int(newest.timestamp())) > cfg.x_stale_after_days * 86400
+            else:
+                row["stale_vs_civilge"] = newest is None
+        self.status.extra = {"accounts": health, "newest_civilge": civil_newest}
         return total
-
-    def _touch(self, source_id: int) -> None:
-        self.svc.db.execute("UPDATE sources SET last_polled=? WHERE id=?", (int(time.time()), source_id))
