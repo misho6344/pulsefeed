@@ -95,7 +95,7 @@ def test_reddit_archive_parser():
     assert b.type == "photo" and b.is_nsfw and b.author is None
 
 
-def test_reddit_video_uses_direct_dash_manifest_not_redditmedia_embed():
+def test_reddit_video_waits_for_signed_media_metadata():
     payload = {"data": [{
         "id": "post123", "title": "Video", "selftext": "", "author": "user",
         "subreddit": "videos", "created_utc": 1781604000,
@@ -104,7 +104,10 @@ def test_reddit_video_uses_direct_dash_manifest_not_redditmedia_embed():
     items = parse_archive_posts(payload)
     assert len(items) == 1
     assert items[0].type == "video"
-    assert items[0].embed_url == "https://v.redd.it/videoABC/DASHPlaylist.mpd"
+    # Do not manufacture unsigned manifest URLs: Reddit provides signed DASH/HLS URLs
+    # in media metadata, which is enriched separately by the batch metadata provider.
+    assert items[0].embed_url is None
+    assert items[0].hls_url is None
 
 
 def test_reddit_archive_parser_tolerates_garbage():
