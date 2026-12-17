@@ -27,7 +27,7 @@ def test_rss_parser_discards_old_pinned_post_and_keeps_today_posts_sorted():
         _item("10003", "Thu, 17 Dec 2026 19:10:00 +0000", "Latest Civil Georgia update"),
     )
     items = parse_rss_items(xml, "CivilGe", max_age_days=30, now=NOW)
-    assert [item.external_id for item in items] == ["today2", "today1"]
+    assert [item.external_id for item in items] == ["10003", "10002"]
     assert all(item.published_at >= int((NOW.timestamp() - 30 * 86400)) for item in items)
     assert items[0].canonical_url == "https://civil.ge/archives/12345"
 
@@ -39,7 +39,7 @@ def test_rss_parser_skips_missing_and_future_dates():
         _item("10006", "Thu, 17 Dec 2026 15:28:00 +0000", "Current story"),
     )
     items = parse_rss_items(xml, "CivilGe", max_age_days=30, now=NOW)
-    assert [item.external_id for item in items] == ["recent"]
+    assert [item.external_id for item in items] == ["10006"]
 
 
 def test_collect_continues_when_one_account_source_fails():
