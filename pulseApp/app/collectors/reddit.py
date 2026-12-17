@@ -101,9 +101,12 @@ def _extract_media_metadata(post: dict) -> dict:
     }
 
 
-def enrich_from_pullpush(items: list[RawItem], payload: dict) -> int:
-    """Merge Reddit media metadata from PullPush's unauthenticated ID lookup."""
+def enrich_from_post_records(items: list[RawItem], payload: dict) -> int:
+    """Merge any available media metadata from an Arctic Shift ID lookup."""
     rows = payload.get("data") if isinstance(payload, dict) else None
+    if isinstance(rows, dict):
+        children = rows.get("children") or []
+        rows = [x.get("data") for x in children if isinstance(x, dict)]
     if not isinstance(rows, list):
         return 0
     by_id = {}
@@ -233,26 +236,26 @@ class RedditCollector(BaseCollector):
                 if not isinstance(payload, dict) or payload.get("error"):
                     raise ValueError(f"Arctic Shift API error: {payload.get('error') if isinstance(payload, dict) else 'invalid response'}")
                 items = parse_archive_posts(payload)
-                # Arctic Shift's documented search fields omit Reddit's media object.
-                # PullPush provides a no-auth batch lookup by post IDs, avoiding one
-                # Reddit request per post and avoiding Reddit's datacenter 403 blocks.
+                # The archive search endpoint exposes only discovery fields. Try its
+                # ID lookup for richer stored records in one batch; this is same-provider,
+                # no-auth enrichment and safely degrades when media fields are absent.
                 media_items = [x for x in items if x.type in ("video", "photo")]
                 if media_items:
                     try:
                         media_resp = await fetch_with_policy(
                             self.svc.client,
-                            "https://api.pullpush.io/reddit/search/submission/",
-                            params={"ids": ",".join(x.external_id for x in media_items), "size": len(media_items)},
+                            f"{BASE}/api/posts/ids",
+                            params={"ids": ",".join(x.external_id for x in media_items)},
                             headers=request_headers,
                             rate_key=RATE_KEY, on_attempt=self.count_request,
                             retries=0, timeout=15.0,
                         )
-                        enriched = enrich_from_pullpush(items, media_resp.json())
+                        enriched = enrich_from_post_records(items, media_resp.json())
                         if enriched:
-                            log.info("Enriched %d Reddit media items from PullPush for r/%s", enriched, subreddit)
+                            log.info("Enriched %d Reddit media items from archive ID lookup for r/%s", enriched, subreddit)
                     except (FetchError, ValueError, TypeError) as media_exc:
                         # Optional enrichment must never discard archived text or stop ingestion.
-                        log.info("Reddit media metadata unavailable from PullPush for r/%s: %s", subreddit, media_exc)
+                        log.info("Reddit media metadata unavailable from archive ID lookup for r/%s: %s", subreddit, media_exc)
                 self.mark(True)
                 if items:
                     res = await asyncio.to_thread(self.svc.ingestor.ingest, items)
