@@ -8,9 +8,10 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
+from html.parser import HTMLParser
 
 from ..http import RATE, fetch_with_policy
-from ..models import RawItem, guess_lang
+from ..models import RawItem, guess_lang, safe_url
 from .base import BaseCollector
 from .social import clean_caption, make_raw, title_from
 
@@ -39,6 +40,79 @@ def _child_text(node: ET.Element, name: str) -> str:
         if _local(child.tag) == name.lower():
             return "".join(child.itertext()).strip()
     return ""
+
+
+class _MediaImageParser(HTMLParser):
+    """RSS description-ში ჩაშენებული ფოტოების უსაფრთხო ამომღები."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.images: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() not in {"img", "source"}:
+            return
+        values = dict(attrs)
+        for key in ("src", "data-src", "data-original", "srcset"):
+            value = values.get(key)
+            if not value:
+                continue
+            # srcset-ის პირველი, ყველაზე მცირე კანდიდატის ნაცვლად ვირჩევთ ბოლო/უმაღლეს ვარიანტს.
+            candidate = value.split(",")[-1].strip().split(" ")[0] if key == "srcset" else value
+            candidate = safe_url(candidate)
+            if candidate:
+                self.images.append(candidate)
+
+
+def _rss_thumbnail(node: ET.Element, description: str) -> str | None:
+    # Nitter/Twiiit სხვადასხვა RSS namespace-ს იყენებს.
+    for child in node.iter():
+        name = _local(child.tag)
+        if name not in {"content", "thumbnail", "enclosure"}:
+            continue
+        media_type = (child.attrib.get("medium") or child.attrib.get("type") or "").lower()
+        url = safe_url(child.attrib.get("url") or child.attrib.get("href"))
+        if url and (not media_type or media_type.startswith("image") or name in {"thumbnail", "enclosure"}):
+            return url
+    parser = _MediaImageParser()
+    try:
+        parser.feed(description or "")
+    except Exception:
+        pass
+    return parser.images[0] if parser.images else None
+
+
+def _hydrated_thumbnail(data: dict) -> str | None:
+    """tweet-result-ის photos/mediaDetails/entities და video poster ველები."""
+    candidates = []
+    for key in ("photos", "mediaDetails", "media_details"):
+        value = data.get(key)
+        if isinstance(value, list):
+            candidates.extend(value)
+    for parent_key in ("entities", "extended_entities"):
+        parent = data.get(parent_key)
+        if isinstance(parent, dict):
+            media = parent.get("media")
+            if isinstance(media, list):
+                candidates.extend(media)
+    video = data.get("video")
+    if isinstance(video, dict):
+        candidates.append(video)
+    for entry in candidates:
+        if not isinstance(entry, dict):
+            continue
+        for key in ("url", "media_url_https", "media_url", "mediaUrl", "src", "poster"):
+            candidate = safe_url(entry.get(key))
+            if candidate:
+                return candidate
+        sizes = entry.get("sizes")
+        if isinstance(sizes, dict):
+            for size in ("large", "medium", "small", "thumb"):
+                value = sizes.get(size)
+                if isinstance(value, dict):
+                    candidate = safe_url(value.get("url"))
+                    if candidate:
+                        return candidate
+    return None
 
 
 def _dt(raw: str | None) -> datetime | None:
@@ -73,6 +147,7 @@ def parse_rss_items(xml: str, handle: str, blocked: tuple[str, ...] = (),
             continue
         link = _child_text(node, "link")
         description = _child_text(node, "description")
+        thumb = _rss_thumbnail(node, description)
         published = _dt(_child_text(node, "pubdate") or _child_text(node, "published") or _child_text(node, "updated"))
         match = STATUS_RE.search(link)
         if not match or published is None or published > future_limit:
@@ -92,9 +167,9 @@ def parse_rss_items(xml: str, handle: str, blocked: tuple[str, ...] = (),
             platform="x", external_id=sid,
             url=f"https://x.com/{handle}/status/{sid}",
             canonical_url=canonical,
-            type="post", published_at=int(published.timestamp()),
+            type="photo" if thumb else "post", published_at=int(published.timestamp()),
             title=title_from(body), body=body or None, author=handle,
-            author_url=f"https://x.com/{handle}", thumb_url=None,
+            author_url=f"https://x.com/{handle}", thumb_url=thumb,
             lang=guess_lang(body), views=None,
         )))
     rows.sort(key=lambda pair: pair[0], reverse=True)
@@ -163,6 +238,11 @@ async def hydrate_metrics(client, items: list[RawItem], on_attempt=None) -> int:
             data = response.json()
             if not isinstance(data, dict):
                 continue
+            # RSS mirrors omit media inconsistently; tweet-result often exposes photos separately.
+            if not item.thumb_url:
+                item.thumb_url = _hydrated_thumbnail(data)
+                if item.thumb_url and item.type != "video":
+                    item.type = "photo"
             item.likes = data.get("favorite_count") if isinstance(data.get("favorite_count"), int) else item.likes
             replies = data.get("reply_count", data.get("conversation_count"))
             item.comments = replies if isinstance(replies, int) else item.comments
