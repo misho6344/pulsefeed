@@ -95,11 +95,14 @@ class Ranker:
             SELECT i.id, i.platform, i.author, i.published_at, i.first_seen_at,
                    sc.velocity, sc.n, sc.last_e, sc.seen_ts, sc.views, sc.likes, sc.comments, sc.shares
             FROM scores sc JOIN items i ON i.id = sc.item_id
-            WHERE i.dup_of IS NULL AND i.published_at >= ? AND sc.seen_ts >= ?
+            WHERE i.dup_of IS NULL
+              AND (i.published_at >= ? OR (i.platform='x' AND i.published_at >= ?))
+              AND sc.seen_ts >= ?
         """
         if cfg.nsfw_filter:
             sql += " AND i.is_nsfw = 0"
-        return self.db.query(sql, (now - cfg.max_age_h * 3600, now - cfg.hot_ttl_h * 3600))
+        return self.db.query(sql, (now - cfg.max_age_h * 3600, now - cfg.x_max_age_days * 86400,
+                                   now - cfg.hot_ttl_h * 3600))
 
     def _build_boards(self, now: int) -> Boards:
         cfg = self.cfg
