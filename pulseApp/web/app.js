@@ -145,104 +145,88 @@
     return window.__pulseHlsPromise;
   }
 
-  function playRedditDash(container, mpdUrl, title, trigger) {
-    var match = /^https:\/\/v\.redd\.it\/([A-Za-z0-9_-]+)\/DASHPlaylist\.mpd(?:\?.*)?$/.exec(mpdUrl || "");
-    if (!match) {
-      trigger.textContent = T.videoUnavailable;
-      return;
-    }
+  function playRedditDash(container, mpdUrl, hlsUrl, title, trigger) {
+    var dashMatch = /^https:\/\/v\.redd\.it\/([A-Za-z0-9_-]+)\/DASHPlaylist\.mpd(?:\?.*)?$/.exec(mpdUrl || "");
+    var hlsMatch = /^https:\/\/v\.redd\.it\/([A-Za-z0-9_-]+)\/HLSPlaylist\.m3u8(?:\?.*)?$/.exec(hlsUrl || "");
+    var videoId = dashMatch ? dashMatch[1] : (hlsMatch ? hlsMatch[1] : null);
+    if (!videoId) { trigger.textContent = T.videoUnavailable; return; }
+
     stopActiveMedia();
     var playToken = mediaPlayToken;
-    var videoId = match[1];
     var originalNodes = container.classList && container.classList.contains("media")
       ? Array.prototype.slice.call(container.childNodes) : null;
     trigger.disabled = true;
     trigger.textContent = T.loading;
-    var player = null;
-    var hls = null;
-    var failed = false;
-    var hlsStarted = false;
-    var video = null;
+    var player = null, hls = null, failed = false, hlsStarted = false, video = null;
 
+    function restore() {
+      if (originalNodes && container.isConnected) {
+        container.textContent = "";
+        originalNodes.forEach(function (node) { container.appendChild(node); });
+      }
+    }
+    function cleanup() {
+      if (player) { try { player.reset(); } catch (e) {} player = null; }
+      if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
+      if (video) { video.pause(); video.removeAttribute("src"); video.load(); if (video.parentNode) video.remove(); }
+    }
     function showFailure() {
       if (failed || playToken !== mediaPlayToken) return;
       failed = true;
+      cleanup();
       var note = el("div", "video-error", T.videoUnavailable);
-      if (video && video.parentNode) video.parentNode.replaceChild(note, video);
+      if (container.classList && container.classList.contains("media")) {
+        container.textContent = "";
+        container.appendChild(note);
+      } else {
+        trigger.replaceWith(note);
+      }
       trigger.disabled = false;
       trigger.textContent = T.videoUnavailable;
-      activeMediaStop = function () {
-        if (player) { try { player.reset(); } catch (e) {} }
-        if (hls) { try { hls.destroy(); } catch (e) {} }
-        if (note.parentNode) note.remove();
-        if (originalNodes && container.isConnected) {
-          container.textContent = "";
-          originalNodes.forEach(function (node) { container.appendChild(node); });
-        }
-      };
+      activeMediaStop = function () { if (note.parentNode) note.remove(); restore(); };
     }
-
     function attachVideo() {
       if (playToken !== mediaPlayToken) return null;
       video = el("video", "post-detail-video");
-      video.controls = true;
-      video.playsInline = true;
-      video.preload = "metadata";
+      video.controls = true; video.playsInline = true; video.preload = "metadata";
       video.setAttribute("aria-label", title || "Reddit video");
-      if (container.classList && container.classList.contains("media")) {
-        container.textContent = "";
-        container.appendChild(video);
+      if (originalNodes) {
+        var poster = originalNodes.find(function (node) { return node.tagName === "IMG" && node.src; });
+        if (poster) video.poster = poster.src;
+        container.textContent = ""; container.appendChild(video);
       } else {
         trigger.replaceWith(video);
       }
-      activeMediaStop = function () {
-        if (player) { try { player.reset(); } catch (e) {} }
-        if (hls) { try { hls.destroy(); } catch (e) {} }
-        if (video && video.parentNode) video.remove();
-        if (originalNodes && container.isConnected) {
-          container.textContent = "";
-          originalNodes.forEach(function (node) { container.appendChild(node); });
-        }
-      };
+      activeMediaStop = function () { cleanup(); restore(); };
       video.addEventListener("error", function () { startHlsFallback(); }, { once: true });
       return video;
     }
-
     function startHlsFallback() {
       if (failed || hlsStarted || playToken !== mediaPlayToken) return;
       hlsStarted = true;
       if (player) { try { player.reset(); } catch (e) {} player = null; }
       loadHlsPlayer().then(function (Hls) {
         if (playToken !== mediaPlayToken || failed) return;
-        var hlsUrl = "https://v.redd.it/" + videoId + "/HLSPlaylist.m3u8";
+        var hlsSource = hlsUrl || ("https://v.redd.it/" + videoId + "/HLSPlaylist.m3u8");
         if (Hls.isSupported()) {
-          hls = new Hls({ enableWorker: true, lowLatencyMode: false });
-          hls.on(Hls.Events.ERROR, function (_event, data) {
-            if (data && data.fatal) showFailure();
-          });
-          hls.loadSource(hlsUrl);
-          hls.attachMedia(video);
+          hls = new Hls({ enableWorker: true, lowLatencyMode: false, maxBufferLength: 30 });
+          hls.on(Hls.Events.ERROR, function (_event, data) { if (data && data.fatal) showFailure(); });
+          hls.loadSource(hlsSource); hls.attachMedia(video);
         } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-          video.src = hlsUrl;
-          video.load();
-        } else {
-          showFailure();
-        }
+          video.src = hlsSource; video.load();
+        } else { showFailure(); }
       }).catch(showFailure);
     }
 
+    var target = attachVideo();
+    if (!target) return;
+    if (!dashMatch) { startHlsFallback(); return; }
     loadDashPlayer().then(function (dashjs) {
-      if (playToken !== mediaPlayToken) return;
-      var target = attachVideo();
-      if (!target) return;
+      if (playToken !== mediaPlayToken || failed) return;
       player = dashjs.MediaPlayer().create();
-      player.on(dashjs.MediaPlayer.events.ERROR, function () { startHlsFallback(); });
+      player.on(dashjs.MediaPlayer.events.ERROR, startHlsFallback);
       player.initialize(target, mpdUrl, true);
-    }).catch(function () {
-      if (playToken !== mediaPlayToken) return;
-      var target = attachVideo();
-      if (target) startHlsFallback();
-    });
+    }).catch(startHlsFallback);
   }
 
   function renderRedditDetail(detail) {
@@ -256,12 +240,12 @@
     }
     var text = el("p", "post-detail-text", detail.body || T.noArchivedText);
     content.appendChild(text);
-    if (detail.type === "video" && detail.embed_url) {
+    if (detail.type === "video" && (detail.embed_url || detail.hls_url)) {
       var play = el("button", "ghost post-detail-play", T.play);
       play.type = "button";
-      if (detail.embed_url.indexOf("https://v.redd.it/") === 0 && detail.embed_url.indexOf("/DASHPlaylist.mpd") > 0) {
+      if ((detail.embed_url && detail.embed_url.indexOf("https://v.redd.it/") === 0 && detail.embed_url.indexOf("/DASHPlaylist.mpd") > 0) || (detail.hls_url && detail.hls_url.indexOf("https://v.redd.it/") === 0 && detail.hls_url.indexOf("/HLSPlaylist.m3u8") > 0)) {
         play.addEventListener("click", function () {
-          playRedditDash(content, detail.embed_url, detail.title, play);
+          playRedditDash(content, detail.embed_url, detail.hls_url, detail.title, play);
         }, { once: true });
       } else if (detail.embed_url.indexOf("https://www.redditmedia.com/") === 0) {
         play.addEventListener("click", function () {
@@ -324,16 +308,17 @@
       var img = el("img");
       img.loading = "lazy"; img.decoding = "async"; img.alt = ""; img.referrerPolicy = "no-referrer";
       img.src = thumb;
-      img.addEventListener("error", function () { img.remove(); media.insertBefore(el("div", "ph", "▶"), media.firstChild); });
+      img.addEventListener("error", function () { img.remove(); media.insertBefore(el("div", "ph", "▧"), media.firstChild); });
       media.appendChild(img);
     } else {
-      media.appendChild(el("div", "ph", it.type === "video" ? "▶" : "✦"));
+      media.appendChild(el("div", "ph", it.type === "video" ? "▧" : "✦"));
     }
     var rank = el("span", "rank", "");
     media.appendChild(rank);
     var embed = it.embed_url;
     var redditDash = it.platform === "reddit" && typeof embed === "string" && /^https:\/\/v\.redd\.it\/[A-Za-z0-9_-]+\/DASHPlaylist\.mpd(?:\?.*)?$/.test(embed);
-    var safeEmbed = (it.platform === "youtube" && typeof embed === "string" && embed.indexOf("https://www.youtube-nocookie.com/embed/") === 0) || (it.platform === "reddit" && typeof embed === "string" && (embed.indexOf("https://www.redditmedia.com/") === 0 || redditDash));
+    var redditHls = it.platform === "reddit" && typeof it.hls_url === "string" && /^https:\/\/v\.redd\.it\/[A-Za-z0-9_-]+\/HLSPlaylist\.m3u8(?:\?.*)?$/.test(it.hls_url);
+    var safeEmbed = (it.platform === "youtube" && typeof embed === "string" && embed.indexOf("https://www.youtube-nocookie.com/embed/") === 0) || (it.platform === "reddit" && ((typeof embed === "string" && embed.indexOf("https://www.redditmedia.com/") === 0) || redditDash || redditHls));
     if (safeEmbed) {
       var play = el("button", "play");
       play.type = "button"; play.setAttribute("aria-label", T.play);
@@ -347,7 +332,7 @@
           posterNodes.forEach(function (node) { media.appendChild(node); });
         }
         if (redditDash) {
-          playRedditDash(media, embed, it.title || "Reddit video", play);
+          playRedditDash(media, embed, it.hls_url, it.title || "Reddit video", play);
           return;
         }
         var f = el("iframe");
