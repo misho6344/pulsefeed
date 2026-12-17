@@ -48,7 +48,6 @@ CREATE TABLE IF NOT EXISTS items (
 );
 CREATE INDEX IF NOT EXISTS ix_items_first_seen ON items (first_seen_at);
 CREATE INDEX IF NOT EXISTS ix_items_published ON items (published_at);
-CREATE INDEX IF NOT EXISTS ix_items_canonical ON items (canonical_url);
 CREATE INDEX IF NOT EXISTS ix_items_dup ON items (dup_of);
 
 CREATE TABLE IF NOT EXISTS snapshots (
