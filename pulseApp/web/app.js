@@ -128,14 +128,19 @@
       video.playsInline = true;
       video.preload = "none";
       video.setAttribute("aria-label", title || "Reddit video");
-      trigger.replaceWith(video);
+      if (container.classList && container.classList.contains("media")) {
+        container.textContent = "";
+        container.appendChild(video);
+      } else {
+        trigger.replaceWith(video);
+      }
       var player = dashjs.MediaPlayer().create();
-      player.initialize(video, mpdUrl, true);
       video.addEventListener("error", function () {
         var note = el("p", "post-detail-text", T.videoUnavailable);
         if (video.parentNode) video.parentNode.replaceChild(note, video);
         try { player.reset(); } catch (e) { /* ignore */ }
       }, { once: true });
+      player.initialize(video, mpdUrl, true);
     }).catch(function () {
       trigger.disabled = false;
       trigger.textContent = T.videoUnavailable;
