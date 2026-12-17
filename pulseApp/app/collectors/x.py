@@ -12,7 +12,7 @@ from html import unescape
 from ..http import RATE, fetch_with_policy
 from ..models import RawItem, guess_lang
 from .base import BaseCollector
-from .social import clean_caption, make_raw, passes_filters, title_from
+from .social import clean_caption, make_raw, title_from
 
 log = logging.getLogger("pulsefeed.x")
 RATE_KEY = "x"
@@ -85,7 +85,8 @@ def parse_rss_items(xml: str, handle: str, blocked: tuple[str, ...] = (),
         # Twiiit/Nitter descriptions may contain an expanded Civil.ge article link.
         article_match = ARTICLE_RE.search(unescape(description))
         canonical = f"https://civil.ge/archives/{article_match.group(1)}" if article_match else None
-        if not passes_filters(title_from(body), body, "https://pbs.twimg.com/media/rss-placeholder.jpg", blocked):
+        haystack = f"{title_from(body)} {body}".lower()
+        if not body or any(word.lower() in haystack for word in blocked if word):
             continue
         rows.append((published, make_raw(
             platform="x", external_id=sid,
