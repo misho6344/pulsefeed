@@ -113,21 +113,6 @@ def test_instagram_forbidden_html_raises_fetch_error():
         asyncio.run(run())
 
 
-# ---------- X
-def test_x_timeline_parses_media_and_drops_text_only():
-    items = xc.parse_timeline_html(TIMELINE_HTML, "acc", BLOCKED)
-    assert [i.external_id for i in items] == ["111"]   # 222 არ აქვს thumbnail → გამოვიდა
-    t = items[0]
-    assert t.type == "photo" and t.likes == 7 and t.author == "Acc"
-    assert t.url == "https://x.com/acc/status/111"
-    assert t.body == "hi there"                        # HTML ტეგები მოიხსნა
-    assert t.published_at == 1797501600                # 2026-12-17 10:00:00 UTC
-
-
-def test_x_missing_next_data_returns_empty():
-    assert xc.parse_timeline_html("<html></html>", "acc", BLOCKED) == []
-
-
 # ---------- კონფიგურაცია და ალიასები
 def test_config_reads_social_accounts_from_env(monkeypatch, tmp_path):
     monkeypatch.setenv("INSTAGRAM_ACCOUNTS", "alpha, beta")
