@@ -200,6 +200,7 @@ class XCollector(BaseCollector):
     def __init__(self, svc) -> None:
         super().__init__(svc)
         RATE.configure(RATE_KEY, MIN_INTERVAL_S)
+        self._next_poll = 0
 
     def available(self) -> bool:
         if not self.svc.cfg.x_accounts:
@@ -209,6 +210,10 @@ class XCollector(BaseCollector):
 
     async def cycle(self) -> int:
         cfg = self.svc.cfg
+        now = int(datetime.now(timezone.utc).timestamp())
+        if now < self._next_poll:
+            return 0
+        self._next_poll = now + cfg.x_poll_s
         async def one(handle):
             return await fetch_posts(self.svc.client, handle, cfg.social_blocked_words,
                                      cfg.x_max_age_days, cfg.x_stale_after_days,
