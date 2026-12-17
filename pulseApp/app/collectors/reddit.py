@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+import ipaddress
 import logging
 import time
 from urllib.parse import parse_qs, urlsplit
@@ -91,19 +92,49 @@ def _reddit_dash_url(target: object) -> str | None:
 
 
 def _reddit_media_url(value: object, suffix: str | None = None) -> str | None:
+    """Validate signed Reddit video manifests; never accept arbitrary stream hosts."""
     if not isinstance(value, str):
         return None
     value = html.unescape(value.strip())
     try:
         parts = urlsplit(value)
+        host = (parts.hostname or "").lower()
+        port = parts.port
     except ValueError:
         return None
-    host = (parts.hostname or "").lower()
-    if parts.scheme != "https" or not (host == "v.redd.it" or host.endswith(".redd.it") or host.endswith(".reddit.com") or host.endswith(".redditmedia.com")):
+    if parts.scheme != "https" or parts.username or parts.password or port not in (None, 443):
+        return None
+    if not (host == "v.redd.it" or host.endswith(".redd.it") or host.endswith(".reddit.com") or host.endswith(".redditmedia.com")):
         return None
     if suffix and not parts.path.endswith(suffix):
         return None
     return value if len(value) <= 2048 else None
+
+
+def _preview_image_url(value: object) -> str | None:
+    """Accept HTTPS preview images from Reddit metadata, including external publishers/CDNs."""
+    if not isinstance(value, str):
+        return None
+    value = html.unescape(value.strip())
+    if len(value) > 2048:
+        return None
+    try:
+        parts = urlsplit(value)
+        host = (parts.hostname or "").lower().rstrip(".")
+        port = parts.port
+        if parts.scheme != "https" or not host or parts.username or parts.password or port not in (None, 443):
+            return None
+        if host == "localhost" or host.endswith(".localhost") or host.endswith(".local") or host.endswith(".internal"):
+            return None
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            address = None
+        if address is not None and not address.is_global:
+            return None
+    except ValueError:
+        return None
+    return value
 
 
 def _extract_media_metadata(post: dict) -> dict:
@@ -128,7 +159,7 @@ def _extract_media_metadata(post: dict) -> dict:
     if not isinstance(thumb, str) or thumb.lower() in {"", "self", "default", "nsfw", "spoiler"}:
         thumb = preview_url
     return {
-        "thumb_url": _reddit_media_url(thumb),
+        "thumb_url": _preview_image_url(thumb),
         "dash_url": _reddit_media_url(reddit_video.get("dash_url") or reddit_video.get("dashUrl"), "/DASHPlaylist.mpd"),
         "hls_url": _reddit_media_url(reddit_video.get("hls_url") or reddit_video.get("hlsUrl"), "/HLSPlaylist.m3u8"),
         "is_video": bool(reddit_video) or (post.get("post_hint") or "").lower() in {"hosted:video", "rich:video", "video"},
