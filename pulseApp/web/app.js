@@ -247,7 +247,7 @@
         play.addEventListener("click", function () {
           playRedditDash(content, detail.embed_url, detail.hls_url, detail.title, play);
         }, { once: true });
-      } else if (detail.embed_url.indexOf("https://www.redditmedia.com/") === 0) {
+      } else if (detail.embed_url && detail.embed_url.indexOf("https://www.redditmedia.com/") === 0) {
         play.addEventListener("click", function () {
           var frame = el("iframe", "post-detail-video");
           frame.loading = "lazy";
@@ -331,7 +331,7 @@
           media.textContent = "";
           posterNodes.forEach(function (node) { media.appendChild(node); });
         }
-        if (redditDash) {
+        if (redditDash || redditHls) {
           playRedditDash(media, embed, it.hls_url, it.title || "Reddit video", play);
           return;
         }
