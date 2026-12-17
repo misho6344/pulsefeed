@@ -86,14 +86,14 @@ class Ingestor:
             return
         itype = it.type if it.type in VALID_TYPES else "post"
         published = min(int(it.published_at), now)
+        is_civilge = it.venue == "Civil.ge RSS" or it.external_id.startswith("civilge:")
         title = _clip(it.title, 500)
-        body = _clip(it.body, 2000)
+        body = _clip(it.body, 12000 if is_civilge else 2000)
         author = _clip(it.author, 100)
         genre = it.genre if it.genre in GENRES else None
         lang = it.lang or guess_lang(f"{title or ''} {body or ''}")
 
         preserve_metrics = False
-        is_civilge = it.venue == "Civil.ge RSS" or it.external_id.startswith("civilge:")
         row = conn.execute(
             "SELECT id, platform, external_id FROM items WHERE platform=? AND external_id=?", (it.platform, it.external_id)
         ).fetchone()
