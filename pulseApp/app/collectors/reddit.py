@@ -84,7 +84,15 @@ def parse_archive_posts(payload: dict) -> list[RawItem]:
             genre=genre_for_subreddit(subreddit),
             venue=f"r/{subreddit}" if subreddit else None,
             thumb_url=(d.get("url") if _type(d) == "photo" and isinstance(d.get("url"), str) and d.get("url").startswith("https://") else None),
-            embed_url=(f"https://www.redditmedia.com/r/{subreddit}/comments/{pid}/?embed=true&autoplay=false" if _type(d) == "video" and subreddit else None),
+            embed_url=(
+                f"{d.get('url').rstrip('/')}/DASHPlaylist.mpd"
+                if _type(d) == "video"
+                and isinstance(d.get("url"), str)
+                and urlsplit(d["url"]).scheme == "https"
+                and urlsplit(d["url"]).netloc.lower() == "v.redd.it"
+                else (f"https://www.redditmedia.com/r/{subreddit}/comments/{pid}/?embed=true&autoplay=false"
+                      if _type(d) == "video" and subreddit else None)
+            ),
             is_nsfw=bool(d.get("over_18")),
             likes=d.get("score"),
             comments=d.get("num_comments"),
