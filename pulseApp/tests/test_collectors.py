@@ -369,7 +369,7 @@ def test_reddit_video_metadata_enrichment_stores_signed_streams_and_thumbnail(cf
 
     def handler(req):
         calls.append((req.url.host, req.url.path, req.headers.get("authorization")))
-        if req.url.host == "arctic-shift.photon-reddit.com":
+        if req.url.host == "arctic-shift.photon-reddit.com" and req.url.path == "/api/posts/search":
             return httpx.Response(200, json={"data": [{
                 "id": "vid123", "title": "Reddit hosted video", "selftext": "description",
                 "author": "creator", "subreddit": "sakartvelo",
@@ -377,18 +377,16 @@ def test_reddit_video_metadata_enrichment_stores_signed_streams_and_thumbnail(cf
                 "num_comments": 8, "over_18": False,
                 "post_hint": "hosted:video", "url": "https://v.redd.it/vid123",
             }]})
-        if req.url.host == "api.pullpush.io":
-            return httpx.Response(200, json={"data": {"children": [{
-                "data": {
-                    "id": "vid123", "post_hint": "hosted:video",
-                    "thumbnail": "https://b.thumbs.redditmedia.com/poster.jpg",
-                    "secure_media": {"reddit_video": {
-                        "dash_url": "https://v.redd.it/vid123/DASHPlaylist.mpd?token=abc&amp;v=1",
-                        "hls_url": "https://v.redd.it/vid123/HLSPlaylist.m3u8?token=xyz&amp;v=1",
-                        "fallback_url": "https://v.redd.it/vid123/DASH_720.mp4?source=fallback",
-                    }},
-                }
-            }]}})
+        if req.url.host == "arctic-shift.photon-reddit.com" and req.url.path == "/api/posts/ids":
+            return httpx.Response(200, json={"data": [{
+                "id": "vid123", "post_hint": "hosted:video",
+                "thumbnail": "https://b.thumbs.redditmedia.com/poster.jpg",
+                "secure_media": {"reddit_video": {
+                    "dash_url": "https://v.redd.it/vid123/DASHPlaylist.mpd?token=abc&amp;v=1",
+                    "hls_url": "https://v.redd.it/vid123/HLSPlaylist.m3u8?token=xyz&amp;v=1",
+                    "fallback_url": "https://v.redd.it/vid123/DASH_720.mp4?source=fallback",
+                }},
+            }]})
         raise AssertionError(f"unexpected request: {req.url}")
 
     svc = make_svc(cfg, handler, reddit_sources=("sakartvelo/hot",), reddit_poll_s=0)
@@ -405,5 +403,5 @@ def test_reddit_video_metadata_enrichment_stores_signed_streams_and_thumbnail(cf
     assert row["thumb_url"] == "https://b.thumbs.redditmedia.com/poster.jpg"
     assert row["embed_url"] == "https://v.redd.it/vid123/DASHPlaylist.mpd?token=abc&v=1"
     assert row["hls_url"] == "https://v.redd.it/vid123/HLSPlaylist.m3u8?token=xyz&v=1"
-    assert len(calls) == 2 and calls[1][0] == "api.pullpush.io" and all(call[2] is None for call in calls)
+    assert len(calls) == 2 and calls[1][1] == "/api/posts/ids" and all(call[2] is None for call in calls)
     assert col._err == 0 and col._ok == 1
