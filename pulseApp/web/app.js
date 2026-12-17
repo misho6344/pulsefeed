@@ -173,9 +173,8 @@
     function showFailure() {
       if (failed || playToken !== mediaPlayToken) return;
       failed = true;
-      cleanup();
-      var note = el("div", "video-error", T.videoUnavailable);
       var failureParent = video && video.parentNode;
+      var note = el("div", "video-error", T.videoUnavailable);
       cleanup();
       if (originalNodes) {
         container.textContent = "";
