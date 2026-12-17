@@ -131,13 +131,39 @@ def test_reddit_cycle_fetches_arctic_shift_and_deduplicates(cfg):
     col, n1, n2 = run(go())
     assert len(calls) == 2
     assert all(x[0] == "arctic-shift.photon-reddit.com" and x[1] == "/api/posts/search" for x in calls)
-    assert calls[0][2]["subreddit"] == "sakartvelo" and calls[0][2]["limit"] == "50"
+    assert calls[0][2]["subreddit"] == "sakartvelo" and calls[0][2]["limit"] == "25"
     assert calls[0][3] is None
     assert n1 == 2 and n2 == 2
     assert svc.db.one("SELECT COUNT(*) c FROM items")["c"] == 2
     assert col._err == 0 and col._ok == 2
     src = svc.db.one("SELECT last_polled FROM sources WHERE platform='reddit'")
     assert src["last_polled"] > 0
+
+
+
+def test_reddit_422_retries_with_smaller_window(cfg):
+    calls = []
+
+    def handler(req):
+        calls.append(dict(req.url.params))
+        if len(calls) == 1:
+            return httpx.Response(422, json={"data": None, "error": "Timeout. Maybe slow down a bit"})
+        return httpx.Response(200, json={"data": []})
+
+    svc = make_svc(cfg, handler, reddit_sources=("sakartvelo/hot",), reddit_poll_s=0)
+
+    async def go():
+        RATE.configure("reddit", 0)
+        col = RedditCollector(svc)
+        await col.cycle()
+        return col
+
+    col = run(go())
+    assert len(calls) == 2
+    assert calls[0]["limit"] == "25"
+    assert calls[1]["limit"] == "10"
+    assert int(calls[1]["after"]) > int(calls[0]["after"])
+    assert col._err == 0 and col._ok == 1
 
 
 def test_reddit_only_polls_due_sources(cfg):
