@@ -97,7 +97,9 @@ def test_security_headers_and_static(client):
     r = client.get("/")
     assert r.status_code == 200 and "PulseFeed" in r.text
     assert "script-src 'self'" in r.headers["content-security-policy"]
-    assert r.headers["x-content-type-options"] == "nosniff" and r.headers["referrer-policy"] == "no-referrer"
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["referrer-policy"] == "strict-origin-when-cross-origin"  # YouTube embed-ს origin სჭირდება
+    assert client.get("/api/v1/feed").headers["referrer-policy"] == "no-referrer"
     assert client.get("/app.js").status_code == 200 and client.get("/style.css").status_code == 200
     assert "set-cookie" not in r.headers
     assert client.get("/app.js").headers["cache-control"] == "no-cache"

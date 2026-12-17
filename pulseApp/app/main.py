@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -16,6 +17,7 @@ from starlette.datastructures import MutableHeaders
 from .config import ROOT, Config, load_config
 from .genres import GENRES
 from .hub import parse_platforms
+from .probe import run_probe
 from .services import Services
 
 log = logging.getLogger("pulsefeed.api")
@@ -71,14 +73,22 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        probe_task = None
         if start_background:
             await svc.start()
+            if os.environ.get("PROBE", "1") != "0":  # ერთჯერადი დიაგნოსტიკა, გამორთვა: PROBE=0
+                async def _probe():
+                    app.state.probe = await run_probe()
+                probe_task = asyncio.create_task(_probe())
         yield
+        if probe_task:
+            probe_task.cancel()
         if start_background:
             await svc.stop()
 
     app = FastAPI(title="PulseFeed", version="1.0", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.svc = svc
+    app.state.probe = None
     app.add_middleware(SecurityHeaders)
 
     async def rate_limit(request: Request) -> None:
@@ -95,6 +105,10 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
             db_ok = False
         body = {"ok": db_ok, "gen": svc.hub.gen, "ranked_age_s": int(time.time()) - svc.hub.generated_at if svc.hub.gen else None}
         return JSONResponse(body, status_code=200 if db_ok else 503)
+
+    @app.get("/api/v1/probe", dependencies=[Depends(rate_limit)])
+    async def probe():
+        return JSONResponse(app.state.probe or {"status": "running or disabled"}, headers={"Cache-Control": "no-store"})
 
     @app.get("/metrics", response_class=PlainTextResponse)
     async def metrics():

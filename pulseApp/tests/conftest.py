@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from app.metrics import Metrics  # noqa: E402
 from app.ranker import Ranker  # noqa: E402
 from app.ranking import engagement  # noqa: E402
 
+os.environ.setdefault("PROBE", "0")  # ტესტები რეალურ ქსელს არ ეხება
 NOW = 1_800_000_000
 
 
