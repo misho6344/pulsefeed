@@ -45,6 +45,16 @@ def _count(pattern: str):
     return lambda body: f"{len(re.findall(pattern, body))} matches of /{pattern}/"
 
 
+def _peek(body: str) -> str:
+    """გვერდის დიაგნოზი: title, ლოგინის ნიშნები, ტექსტის დასაწყისი სკრიპტების გარეშე."""
+    t = re.search(r"<title[^>]*>(.*?)</title>", body, re.S | re.I)
+    text = re.sub(r"<(script|style)\b.*?</\1>", " ", body, flags=re.S | re.I)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()[:160]
+    login = bool(re.search(r"log in|login|sign up|შესვლა", body[:200000], re.I))
+    return f"title={t.group(1).strip()[:60] if t else None!r}; login_words={login}; text={text!r}"
+
+
 def _json_len(body: str) -> str:
     try:
         d = json.loads(body)
@@ -63,9 +73,7 @@ TARGETS = [
     ("facebook", "page plugin (NASA)", "https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2FNASA&tabs=timeline&width=340&height=500",
      {}, _count(r"/posts/|story_fbid|permalink")),
     ("facebook", "mbasic page (NASA)", "https://mbasic.facebook.com/NASA", {}, _count(r"story_fbid|/posts/")),
-    # შედარებისთვის (არ ვამატებთ შეუკითხავად): ღია API-ები
-    ("ref-bluesky", "public API search", "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=news&sort=top&limit=5", {}, _json_len),
-    ("ref-mastodon", "trends/statuses", "https://mastodon.social/api/v1/trends/statuses?limit=5", {}, _json_len),
+    ("x", "cdn tweet-result (single tweet id)", "https://cdn.syndication.twimg.com/tweet-result?id=20&token=a", {}, _json_len),
 ]
 
 
@@ -79,6 +87,8 @@ async def run_probe(pause_s: float = 2.0) -> dict:
                 r = await c.get(url, headers=headers)
                 row.update(status=r.status_code, bytes=len(r.content), final_host=r.url.host)
                 row["parsed"] = analyze(r.text) if r.status_code == 200 else (r.text[:80].replace("\n", " ") if r.text else "")
+                if r.status_code == 200 and platform in ("instagram", "facebook"):
+                    row["peek"] = _peek(r.text)
             except Exception as exc:  # noqa: BLE001 - დიაგნოსტიკა: ყველა შეცდომა ჩაიწერება
                 row.update(status=None, error=f"{type(exc).__name__}: {exc}"[:160])
             row["ms"] = int((time.time() - t0) * 1000)

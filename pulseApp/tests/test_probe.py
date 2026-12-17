@@ -27,3 +27,9 @@ def test_run_probe_records_failures(monkeypatch):
     assert all(r["status"] is None and "ConnectError" in r["error"] for r in out["results"] if r["platform"] == "instagram")
     assert all(r["status"] == 403 for r in out["results"] if r["platform"] == "facebook")
     assert any(r["status"] == 200 for r in rows.values())
+
+
+def test_peek_and_targets():
+    out = probe._peek("<html><title>Log in</title><script>x=1</script><body>Hello <b>world</b></body></html>")
+    assert "title='Log in'" in out and "login_words=True" in out and "x=1" not in out and "Hello world" in out
+    assert not any(t[0].startswith("ref-") for t in probe.TARGETS)
