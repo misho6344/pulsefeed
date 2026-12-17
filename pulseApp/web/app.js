@@ -460,7 +460,17 @@
     body.appendChild(meta);
 
     var h = el("h2", "title");
-    if (href) { var l = el("a", null, it.title || href); l.href = href; l.target = "_blank"; l.rel = "noopener noreferrer"; if (it.platform === "reddit") l.addEventListener("click", function (ev) { ev.preventDefault(); openRedditPost(it); }); if (it.platform === "x") l.addEventListener("click", function (ev) { ev.preventDefault(); openXPost(it); }); h.appendChild(l); }
+    if (href) {
+      var l = el("a", null, it.title || href);
+      if (it.platform === "x") {
+        l.href = "#";
+        l.addEventListener("click", function (ev) { ev.preventDefault(); openXPost(it); });
+      } else {
+        l.href = href; l.target = "_blank"; l.rel = "noopener noreferrer";
+        if (it.platform === "reddit") l.addEventListener("click", function (ev) { ev.preventDefault(); openRedditPost(it); });
+      }
+      h.appendChild(l);
+    }
     else h.textContent = it.title || "";
     body.appendChild(h);
 
