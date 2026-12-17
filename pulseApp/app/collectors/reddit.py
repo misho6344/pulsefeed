@@ -9,7 +9,7 @@ import time
 
 from ..http import RATE, FetchError, fetch_with_policy
 from ..genres import genre_for_subreddit
-from ..models import RawItem
+from ..models import RawItem, guess_lang
 from .base import BaseCollector
 
 log = logging.getLogger("pulsefeed.reddit")
@@ -69,6 +69,7 @@ def parse_listing(payload: dict) -> list[RawItem]:
             body=html.unescape(d.get("selftext") or "") or None,
             author=f"u/{author}" if has_author else None,
             author_url=f"{BASE}/user/{author}" if has_author else None,
+            lang=guess_lang(" ".join(part for part in (d.get("title"), d.get("selftext")) if isinstance(part, str))),
             genre=genre_for_subreddit(d.get("subreddit")),
             venue=d.get("subreddit_name_prefixed") or (f"r/{d['subreddit']}" if d.get("subreddit") else None),
             thumb_url=_thumb(d),
