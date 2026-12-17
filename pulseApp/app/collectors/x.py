@@ -22,7 +22,8 @@ MIN_INTERVAL_S = 3.0
 NEXT_DATA = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.DOTALL)
 
 
-def parse_timeline_html(html: str, username: str, blocked: tuple[str, ...] = ()) -> list[RawItem]:
+def parse_timeline_html(html: str, username: str, blocked: tuple[str, ...] = (),
+                        max_age_days: int = 30, now: int | None = None) -> list[RawItem]:
     # VERIFY: props.pageProps.timeline.entries — სტრუქტურა შეიძლება შეიცვალოს.
     m = NEXT_DATA.search(html)
     if not m:
@@ -33,6 +34,9 @@ def parse_timeline_html(html: str, username: str, blocked: tuple[str, ...] = ())
         return []
     entries = (((data or {}).get("props") or {}).get("pageProps") or {}).get("timeline", {}).get("entries") or []
     out: list[RawItem] = []
+    now = int(time.time()) if now is None else int(now)
+    cutoff = now - max(1, max_age_days) * 86400
+    future_limit = now + 5 * 60
     for e in entries:
         tweet = ((e or {}).get("content") or {}).get("tweet") or {}
         tid = tweet.get("id_str")
@@ -44,7 +48,10 @@ def parse_timeline_html(html: str, username: str, blocked: tuple[str, ...] = ())
         media = (tweet.get("mediaDetails") or [None])[0] or {}
         thumb = safe_url(media.get("media_url_https"))
         published = parse_x_date(tweet.get("created_at"))
-        if published is None or not passes_filters(title_from(caption), caption, thumb, blocked):
+        # Reject stale, undated, and implausibly future-dated posts.
+        if published is None or published < cutoff or published > future_limit:
+            continue
+        if not passes_filters(title_from(caption), caption, thumb, blocked):
             continue
         out.append(make_raw(
             platform="x",
@@ -95,7 +102,8 @@ class XCollector(BaseCollector):
                     headers={"Accept": "text/html"}, rate_key=RATE_KEY, retries=1, timeout=8.0,
                     on_attempt=self.count_request,
                 )
-                items = parse_timeline_html(resp.text, src["external_id"], cfg.social_blocked_words)
+                items = parse_timeline_html(resp.text, src["external_id"], cfg.social_blocked_words,
+                                             max_age_days=cfg.x_max_age_days)
                 self.mark(True)
                 if items:
                     res = await asyncio.to_thread(self.svc.ingestor.ingest, items)
