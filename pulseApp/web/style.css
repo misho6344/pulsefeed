@@ -102,6 +102,14 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px; }
 .media { position: relative; aspect-ratio: 16 / 9; background: var(--surface-2); display: block; overflow: hidden; }
 .media img, .media iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: cover; }
 .media video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: contain; background: var(--surface-2); }
+.media .youtube-player-wrap { position: absolute; inset: 0; width: 100%; height: 100%; }
+.youtube-player-wrap { position: relative; display: block; width: 100%; overflow: hidden; background: #000; }
+.youtube-player-frame { display: block; width: 100%; height: 100%; min-height: 0; border: 0; background: #000; }
+.youtube-fullscreen { position: absolute; right: 10px; bottom: 10px; z-index: 2; width: 38px; height: 34px; padding: 0; border: 0; border-radius: 6px; background: rgba(0,0,0,.72); color: #fff; font-size: 25px; line-height: 1; cursor: pointer; }
+.youtube-fullscreen:hover { background: rgba(0,0,0,.92); }
+.youtube-player-wrap:fullscreen { width: 100vw; height: 100vh; max-height: 100vh; border-radius: 0; }
+.youtube-player-wrap:fullscreen .youtube-player-frame { width: 100%; height: 100%; }
+.youtube-player-wrap:fullscreen .youtube-fullscreen { right: 16px; bottom: 16px; }
 .media .ph { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 28px; background: linear-gradient(135deg, var(--surface-2), var(--surface)); }
 .play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 54px; height: 54px; border-radius: 50%; border: 0; background: rgba(0,0,0,.62); color: #fff; cursor: pointer; display: grid; place-items: center; }
 .play:hover { background: rgba(0,0,0,.8); }
@@ -171,7 +179,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px; }
 .post-dialog-content { padding: 16px; overflow-wrap: anywhere; }
 .post-detail-text { margin: 0 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
 .post-detail-image, .post-detail-video { display: block; width: 100%; max-height: 65vh; object-fit: contain; border: 0; border-radius: 10px; background: var(--surface-2); margin: 0 0 16px; }
-.post-detail-video { aspect-ratio: 16 / 9; }
+.post-detail-video { aspect-ratio: 16 / 9; min-height: 240px; max-height: 65vh; }
 .post-detail-play { margin: 0 0 16px; }
 .post-detail-source { display: inline-flex; color: var(--accent); font-weight: 600; text-decoration: none; }
 .post-detail-source:hover { text-decoration: underline; }
