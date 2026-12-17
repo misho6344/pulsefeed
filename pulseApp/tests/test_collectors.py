@@ -104,17 +104,22 @@ def test_quota_resets_on_new_pacific_day(db):
     assert q.spend(60, now=d1 + 2 * 86400)
 
 
-def test_reddit_cycle_ingests_then_uses_etag(cfg):
-    seen_headers = []
+def test_reddit_cycle_fetches_arctic_shift_and_deduplicates(cfg):
+    calls = []
 
     def handler(req):
-        seen_headers.append(req.headers.get("if-none-match"))
+        calls.append((req.url.host, req.url.path, dict(req.url.params), req.headers.get("authorization")))
         assert "pulsefeed" in req.headers["user-agent"]
-        if req.headers.get("if-none-match") == '"v1"':
-            return httpx.Response(304)
-        return httpx.Response(200, json=REDDIT, headers={"ETag": '"v1"'})
+        return httpx.Response(200, json={"data": [
+            {"id": "post1", "title": "ქართული ამბები", "selftext": "თბილისის ამბავი",
+             "author": "writer", "subreddit": "sakartvelo", "created_utc": 1781604000,
+             "score": 12, "num_comments": 3, "over_18": False},
+            {"id": "post2", "title": "Second post", "selftext": "",
+             "author": "writer2", "subreddit": "sakartvelo", "created_utc": 1781604100,
+             "score": 5, "num_comments": 1, "over_18": False},
+        ]})
 
-    svc = make_svc(cfg, handler, reddit_sources=("aww/hot",), reddit_poll_s=0)
+    svc = make_svc(cfg, handler, reddit_sources=("sakartvelo/hot",), reddit_poll_s=0)
 
     async def go():
         RATE.configure("reddit", 0)
@@ -124,19 +129,23 @@ def test_reddit_cycle_ingests_then_uses_etag(cfg):
         return col, n1, n2
 
     col, n1, n2 = run(go())
-    assert seen_headers == [None, '"v1"'] and n1 == 2 and n2 == 0
+    assert len(calls) == 2
+    assert all(x[0] == "arctic-shift.photon-reddit.com" and x[1] == "/api/posts/search" for x in calls)
+    assert calls[0][2]["subreddit"] == "sakartvelo" and calls[0][2]["limit"] == "50"
+    assert calls[0][3] is None
+    assert n1 == 2 and n2 == 2
     assert svc.db.one("SELECT COUNT(*) c FROM items")["c"] == 2
     assert col._err == 0 and col._ok == 2
-    src = svc.db.one("SELECT etag, last_polled FROM sources WHERE platform='reddit'")
-    assert src["etag"] == '"v1"' and src["last_polled"] > 0
+    src = svc.db.one("SELECT last_polled FROM sources WHERE platform='reddit'")
+    assert src["last_polled"] > 0
 
 
 def test_reddit_only_polls_due_sources(cfg):
     calls = []
 
     def handler(req):
-        calls.append(req.url.path)
-        return httpx.Response(200, json={"data": {"children": []}})    # ცარიელი პასუხი ≠ შეცდომა
+        calls.append((req.url.path, dict(req.url.params)))
+        return httpx.Response(200, json={"data": []})
 
     svc = make_svc(cfg, handler, reddit_sources=("a/hot", "b/hot"), reddit_poll_s=3600)
     svc.db.execute("UPDATE sources SET last_polled=? WHERE external_id='a/hot'", (int(time.time()),))
@@ -148,7 +157,9 @@ def test_reddit_only_polls_due_sources(cfg):
         return col
 
     col = run(go())
-    assert calls == ["/r/b/hot.json"] and col._err == 0 and col._ok == 1
+    assert len(calls) == 1 and calls[0][0] == "/api/posts/search"
+    assert calls[0][1]["subreddit"] == "b"
+    assert col._err == 0 and col._ok == 1
 
 
 def test_reddit_failures_are_counted_not_raised(cfg):
@@ -167,30 +178,27 @@ def test_reddit_failures_are_counted_not_raised(cfg):
         return col
 
     col = run(go())
-    # 403-ზე ციკლი წყდება პირველივე წყაროზე — დანარჩენებს აღარ ვაწვებით
-    assert len(calls) == 1 and col._err == 1 and col._ok == 0 and "403" in col.status.last_error
-    assert "REDDIT_CLIENT_ID" in col.status.note
-    assert col.status.paused_until > time.time() + 5 * 3600        # მკაცრი ბლოკი → 6 სთ პაუზა
+    assert len(calls) == 1 and col._err == 1 and col._ok == 0
+    assert "403" in col.status.last_error
+    assert "Arctic Shift" in col.status.note
+    assert col.status.paused_until == 0
 
 
-def test_reddit_uses_oauth_when_configured(cfg):
+def test_reddit_uses_arctic_shift_without_auth(cfg):
     seen = []
 
     def handler(req):
-        seen.append((req.url.host, req.headers.get("authorization")))
-        if req.url.path == "/api/v1/access_token":
-            return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
-        return httpx.Response(200, json={"data": {"children": []}})
+        seen.append((req.url.host, req.url.path, req.headers.get("authorization")))
+        return httpx.Response(200, json={"data": []})
 
-    svc = make_svc(cfg, handler, reddit_sources=("a/hot",), reddit_poll_s=0,
-                   reddit_client_id="id", reddit_client_secret="sec")
+    svc = make_svc(cfg, handler, reddit_sources=("a/hot",), reddit_poll_s=0)
 
     async def go():
         RATE.configure("reddit", 0)
         await RedditCollector(svc).cycle()
 
     run(go())
-    assert seen[-1] == ("oauth.reddit.com", "bearer tok")
+    assert seen == [("arctic-shift.photon-reddit.com", "/api/posts/search", None)]
 
 
 def test_sources_seeding_is_idempotent_and_deactivates_removed(cfg):
