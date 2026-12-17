@@ -106,14 +106,15 @@
     }
     var rank = el("span", "rank", "");
     media.appendChild(rank);
-    var embed = it.platform === "youtube" ? it.embed_url : null;
-    if (embed && embed.indexOf("https://www.youtube-nocookie.com/embed/") === 0) {
+    var embed = it.embed_url;
+    var safeEmbed = (it.platform === "youtube" && typeof embed === "string" && embed.indexOf("https://www.youtube-nocookie.com/embed/") === 0) || (it.platform === "reddit" && typeof embed === "string" && embed.indexOf("https://www.redditmedia.com/") === 0);
+    if (safeEmbed) {
       var play = el("button", "play");
       play.type = "button"; play.setAttribute("aria-label", T.play);
       play.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l15 9-15 9z" fill="currentColor"/></svg>';
       play.addEventListener("click", function () {
         var f = el("iframe");
-        f.src = embed + "?autoplay=1&rel=0";
+        f.src = embed + (embed.indexOf("?") >= 0 ? "&" : "?") + "autoplay=1&rel=0";
         f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
         f.referrerPolicy = "strict-origin-when-cross-origin";
         f.title = it.title || "video";
