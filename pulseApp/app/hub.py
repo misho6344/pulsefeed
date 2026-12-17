@@ -6,7 +6,7 @@ import time
 from collections import defaultdict, deque
 
 ALIASES = {"yt": "youtube", "rd": "reddit", "ig": "instagram", "tw": "x", "x": "x",
-           "youtube": "youtube", "reddit": "reddit", "instagram": "instagram", "civilge": "civilge", "civil.ge": "civilge"}
+           "youtube": "youtube", "reddit": "reddit", "instagram": "instagram", "civilge": "x", "civil.ge": "x"}
 
 
 def parse_platforms(value: str | None) -> set[str] | None:
