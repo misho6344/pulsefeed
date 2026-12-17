@@ -161,7 +161,7 @@ class Ranker:
                 "id": c["id"], "platform": c["platform"], "type": m["type"], "url": m["url"],
                 "title": m["title"], "body": m["body"], "author": m["author"], "author_url": m["author_url"],
                 "venue": m["venue"], "lang": m["lang"], "genre": m["genre"] or "other", "thumb_url": m["thumb_url"],
-                "embed_url": m["embed_url"], "published_at": m["published_at"],
+                "embed_url": m["embed_url"], "hls_url": m["hls_url"], "published_at": m["published_at"],
                 "first_seen_at": m["first_seen_at"],
                 "stats": {"views": c["views"], "likes": c["likes"], "comments": c["comments"], "shares": c["shares"]},
                 "rate": rates[c["id"]], "score": round(score, 4),
@@ -230,7 +230,7 @@ class Ranker:
             chunk = idl[i:i + 500]
             q = ",".join("?" * len(chunk))
             for r in self.db.query(
-                f"SELECT id, type, url, title, body, author, author_url, venue, lang, genre, thumb_url, embed_url, "
+                f"SELECT id, type, url, title, body, author, author_url, venue, lang, genre, thumb_url, embed_url, hls_url, "
                 f"published_at, first_seen_at FROM items WHERE id IN ({q})", chunk):
                 out[r["id"]] = dict(r)
         return out
