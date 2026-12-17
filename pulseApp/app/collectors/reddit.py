@@ -99,34 +99,6 @@ def _extract_media_metadata(post: dict) -> dict:
     }
 
 
-def enrich_from_reddit_listing(items: list[RawItem], payload: dict) -> int:
-    """Merge metadata from Reddit's public JSON listing; archive content remains the source of truth."""
-    data = payload.get("data") if isinstance(payload, dict) else None
-    children = data.get("children") if isinstance(data, dict) else None
-    if not isinstance(children, list):
-        return 0
-    by_id = {}
-    for child in children:
-        post = child.get("data") if isinstance(child, dict) else None
-        if isinstance(post, dict) and post.get("id"):
-            by_id[str(post["id"])] = post
-    enriched = 0
-    for item in items:
-        post = by_id.get(item.external_id)
-        if not post:
-            continue
-        meta = _extract_media_metadata(post)
-        if meta["is_video"]:
-            item.type = "video"
-            item.embed_url = meta["dash_url"] or item.embed_url
-            item.hls_url = meta["hls_url"] or item.hls_url
-        if meta["thumb_url"]:
-            item.thumb_url = meta["thumb_url"]
-        if meta["thumb_url"] or meta["dash_url"] or meta["hls_url"]:
-            enriched += 1
-    return enriched
-
-
 def enrich_from_pullpush(items: list[RawItem], payload: dict) -> int:
     """Merge Reddit media metadata from PullPush's unauthenticated ID lookup."""
     rows = payload.get("data") if isinstance(payload, dict) else None
