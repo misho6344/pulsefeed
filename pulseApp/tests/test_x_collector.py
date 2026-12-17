@@ -112,7 +112,7 @@ def test_metrics_hydration_failure_does_not_remove_rss_post(monkeypatch):
 def test_fetch_posts_reports_oldest_source_timestamp_beyond_final_age_gate(monkeypatch):
     from app.collectors import x as xc
 
-    old_feed = _rss(_item("30001", "Wed, 12 Nov 2026 10:00:00 +0000", "Old mirror story"))
+    old_feed = _rss(_item("30001", "Thu, 12 Nov 2026 10:00:00 +0000", "Old mirror story"))
     class Response:
         headers = {"content-type": "application/rss+xml"}
         text = old_feed
