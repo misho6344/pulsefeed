@@ -97,6 +97,18 @@
   });
 
   var dashScriptPromise = null;
+  // მთელ ფიდში ერთდროულად მხოლოდ ერთი მედია-პლეერი შეიძლება მუშაობდეს.
+  var activeMediaStop = null;
+  var mediaPlayToken = 0;
+  function stopActiveMedia() {
+    mediaPlayToken += 1;
+    if (activeMediaStop) {
+      var stop = activeMediaStop;
+      activeMediaStop = null;
+      try { stop(); } catch (e) { /* player cleanup must not break the feed */ }
+    }
+  }
+  postDialog.addEventListener("close", stopActiveMedia);
   function loadDashPlayer() {
     if (window.dashjs) return Promise.resolve(window.dashjs);
     if (!dashScriptPromise) {
@@ -120,9 +132,12 @@
       trigger.textContent = T.error;
       return;
     }
+    stopActiveMedia();
+    var playToken = mediaPlayToken;
     trigger.disabled = true;
     trigger.textContent = T.loading;
     loadDashPlayer().then(function (dashjs) {
+      if (playToken !== mediaPlayToken) return;
       var video = el("video", "post-detail-video");
       video.controls = true;
       video.playsInline = true;
@@ -135,10 +150,14 @@
         trigger.replaceWith(video);
       }
       var player = dashjs.MediaPlayer().create();
+      activeMediaStop = function () {
+        try { player.reset(); } catch (e) { /* ignore */ }
+        if (video.parentNode) video.remove();
+      };
       video.addEventListener("error", function () {
         var note = el("p", "post-detail-text", T.videoUnavailable);
         if (video.parentNode) video.parentNode.replaceChild(note, video);
-        try { player.reset(); } catch (e) { /* ignore */ }
+        stopActiveMedia();
       }, { once: true });
       player.initialize(video, mpdUrl, true);
     }).catch(function () {
@@ -169,11 +188,13 @@
         play.addEventListener("click", function () {
           var frame = el("iframe", "post-detail-video");
           frame.loading = "lazy";
+          stopActiveMedia();
           frame.src = detail.embed_url;
           frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
           frame.referrerPolicy = "strict-origin-when-cross-origin";
           frame.title = detail.title || "Reddit video";
           play.replaceWith(frame);
+          activeMediaStop = function () { frame.src = "about:blank"; frame.remove(); };
         }, { once: true });
       } else {
         play.disabled = true;
@@ -239,8 +260,17 @@
       play.type = "button"; play.setAttribute("aria-label", T.play);
       play.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l15 9-15 9z" fill="currentColor"/></svg>';
       play.addEventListener("click", function () {
+        stopActiveMedia();
+        var token = mediaPlayToken;
+        var posterNodes = Array.prototype.map.call(media.childNodes, function (node) { return node.cloneNode(true); });
+        function restoreCard() {
+          media.textContent = "";
+          posterNodes.forEach(function (node) { media.appendChild(node); });
+        }
         if (redditDash) {
           playRedditDash(media, embed, it.title || "Reddit video", play);
+          var dashStop = activeMediaStop;
+          activeMediaStop = function () { if (dashStop) dashStop(); restoreCard(); };
           return;
         }
         var f = el("iframe");
@@ -250,6 +280,9 @@
         f.title = it.title || "video";
         media.textContent = "";
         media.appendChild(f);
+        if (token === mediaPlayToken) {
+          activeMediaStop = function () { f.src = "about:blank"; restoreCard(); };
+        }
       });
       media.appendChild(play);
     }
