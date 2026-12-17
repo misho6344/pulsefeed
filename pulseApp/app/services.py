@@ -87,12 +87,14 @@ class Services:
         cfg = self.cfg
         cut_snap = now - cfg.snapshot_retention_days * 86400
         cut_item = now - cfg.retention_days * 86400
+        cut_x = now - cfg.x_max_age_days * 86400
+        expired = "(platform='x' AND first_seen_at < ?) OR (platform!='x' AND first_seen_at < ?)"
         with self.db.tx() as c:
             s = c.execute("DELETE FROM snapshots WHERE taken_at < ?", (cut_snap,)).rowcount
-            c.execute("DELETE FROM snapshots WHERE item_id IN (SELECT id FROM items WHERE first_seen_at < ?)", (cut_item,))
-            c.execute("DELETE FROM scores WHERE item_id IN (SELECT id FROM items WHERE first_seen_at < ?)", (cut_item,))
-            c.execute("UPDATE items SET dup_of=NULL WHERE dup_of IN (SELECT id FROM items WHERE first_seen_at < ?)", (cut_item,))
-            i = c.execute("DELETE FROM items WHERE first_seen_at < ?", (cut_item,)).rowcount
+            c.execute(f"DELETE FROM snapshots WHERE item_id IN (SELECT id FROM items WHERE {expired})", (cut_x, cut_item))
+            c.execute(f"DELETE FROM scores WHERE item_id IN (SELECT id FROM items WHERE {expired})", (cut_x, cut_item))
+            c.execute(f"UPDATE items SET dup_of=NULL WHERE dup_of IN (SELECT id FROM items WHERE {expired})", (cut_x, cut_item))
+            i = c.execute(f"DELETE FROM items WHERE {expired}", (cut_x, cut_item)).rowcount
             # body 30 დღის შემდეგ აღარ გვჭირდება (დედუპი უკვე გაკეთებულია)
         pruned = self.index.prune(now - DEDUPE_LOOKBACK_S)
         self.hub.cleanup()
