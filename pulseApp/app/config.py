@@ -11,6 +11,8 @@ DEFAULT_REDDIT_SOURCES = (
     "all/rising", "all/hot", "popular/hot",
     "worldnews/hot", "technology/hot", "science/hot", "videos/hot",
     "gaming/hot", "movies/hot", "sports/hot", "music/hot", "space/hot",
+    # საქართველოს თემატური საზოგადოებები — hot ფიდი
+    "sakartvelo/hot", "sakartvelo_ge/hot", "tbilisi/hot", "batumi/hot",
 )
 
 DEFAULT_WEIGHTS = {"youtube": 1.0, "reddit": 1.0}
@@ -119,7 +121,7 @@ def load_config(**overrides) -> Config:
         yt_categories=_csv(g("YT_CATEGORIES", "10,17,20,25,28,23,24,27,15,26")),
         yt_category_regions=_csv(g("YT_CATEGORY_REGIONS", "US,GB,DE,IN,BR,GE")),
         yt_category_s=int(g("YT_CATEGORY_S", "1200")),
-        reddit_sources=_csv(g("REDDIT_SOURCES", "")) or DEFAULT_REDDIT_SOURCES,
+        reddit_sources=tuple(dict.fromkeys((*DEFAULT_REDDIT_SOURCES, *_csv(g("REDDIT_SOURCES", ""))))),
         reddit_poll_s=int(g("REDDIT_POLL_S", "300")),
         reddit_client_id=g("REDDIT_CLIENT_ID", "").strip(),
         reddit_client_secret=g("REDDIT_CLIENT_SECRET", "").strip(),
