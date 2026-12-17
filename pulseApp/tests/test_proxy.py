@@ -43,3 +43,14 @@ def test_empty_env_var_does_not_override_dotenv(monkeypatch, tmp_path):
     assert load_config().trust_proxy is True
     monkeypatch.setenv("YT_API_KEY", "from-env")
     assert load_config().yt_api_key == "from-env"
+
+
+def test_render_defaults_are_applied_automatically(monkeypatch):
+    for k in ("HOST", "TRUST_PROXY"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("RENDER", "true")
+    c = load_config()
+    assert c.host == "0.0.0.0" and c.trust_proxy is True
+    monkeypatch.delenv("RENDER")
+    c = load_config()
+    assert c.host == "127.0.0.1" and c.trust_proxy is False

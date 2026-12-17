@@ -103,12 +103,13 @@ def load_config(**overrides) -> Config:
     # ცარიელი გარემოს ცვლადი (მაგ. ჰოსტინგის პანელში დაუწერელი) .env-ის მნიშვნელობას არ აუქმებს
     env = {**_load_dotenv(ROOT / ".env"), **{k: v for k, v in os.environ.items() if v != ""}}
     g = env.get
+    on_render = bool(g("RENDER"))        # Render ამ ცვლადს ავტომატურად აყენებს: ხელით კონფიგურაცია არ სჭირდება
     cfg = Config(
-        host=g("HOST", "127.0.0.1"),
+        host=g("HOST", "0.0.0.0" if on_render else "127.0.0.1"),
         port=int(g("PORT", "8000")),
         db_path=g("DB_PATH", str(ROOT / "data" / "pulsefeed.db")),
         demo=_bool(g("PULSEFEED_DEMO", "0")),
-        trust_proxy=_bool(g("TRUST_PROXY", "0")),
+        trust_proxy=_bool(g("TRUST_PROXY", "1" if on_render else "0")),
         yt_api_key=g("YT_API_KEY", "").strip(),
         yt_regions=_csv(g("YT_REGIONS", "US,GB,DE,IN,BR,GE")),
         yt_daily_budget=int(g("YT_DAILY_BUDGET", "9000")),
