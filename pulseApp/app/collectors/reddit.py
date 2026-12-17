@@ -55,6 +55,15 @@ def _youtube_embed_url(target: object) -> str | None:
     return f"https://www.youtube-nocookie.com/embed/{video_id}"
 
 
+def _youtube_thumbnail_url(target: object) -> str | None:
+    """Return YouTube's public thumbnail URL without requiring a Data API key."""
+    embed = _youtube_embed_url(target)
+    if not embed:
+        return None
+    video_id = embed.rsplit("/", 1)[-1]
+    return f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+
+
 def _type(d: dict) -> str:
     hint = (d.get("post_hint") or "").lower()
     target = d.get("url") or ""
@@ -195,7 +204,10 @@ def parse_archive_posts(payload: dict) -> list[RawItem]:
             lang=guess_lang(" ".join(part for part in (title, body) if part)),
             genre=genre_for_subreddit(subreddit),
             venue=f"r/{subreddit}" if subreddit else None,
-            thumb_url=(d.get("url") if _type(d) == "photo" and isinstance(d.get("url"), str) and d.get("url").startswith("https://") else None),
+            thumb_url=(
+                _youtube_thumbnail_url(d.get("url"))
+                or (d.get("url") if _type(d) == "photo" and isinstance(d.get("url"), str) and d.get("url").startswith("https://") else None)
+            ),
             # Reddit-hosted video manifests are enriched separately; external YouTube
             # links can be embedded directly using YouTube's privacy-enhanced player.
             embed_url=_youtube_embed_url(d.get("url")),
