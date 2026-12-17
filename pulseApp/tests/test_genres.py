@@ -2,7 +2,7 @@ from dataclasses import replace
 
 from fastapi.testclient import TestClient
 
-from app.collectors.reddit import parse_listing
+from app.collectors.reddit import parse_archive_posts
 from app.collectors.youtube import parse_videos
 from app.genres import GENRES, SUBREDDIT_GENRES, YT_CATEGORIES, genre_for_subreddit, genre_for_youtube
 from app.main import create_app
@@ -24,7 +24,7 @@ def test_mapping_functions():
 def test_parsers_set_genre():
     yt = {"items": [dict(YT["items"][0], snippet=dict(YT["items"][0]["snippet"], categoryId="25"))]}
     assert parse_videos(yt)[0].genre == "news"
-    assert parse_listing(REDDIT)[0].genre == "animals"          # r/aww
+    assert parse_archive_posts(REDDIT)[0].genre == "animals"          # r/aww
 
 
 def test_feed_and_validation(cfg):
