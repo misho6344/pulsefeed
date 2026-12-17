@@ -18,7 +18,7 @@ BASE = "https://arctic-shift.photon-reddit.com"
 RATE_KEY = "reddit"
 MIN_INTERVAL_S = 1.0
 LOOKBACK_S = 3 * 86400
-FIELDS = "id,title,selftext,score,created_utc,author,num_comments,subreddit,over_18,post_hint,url,preview,secure_media,is_video"
+FIELDS = "id,title,selftext,score,created_utc,author,num_comments,subreddit,over_18,post_hint,url"
 
 
 def _post_url(d: dict) -> str | None:
@@ -34,7 +34,7 @@ def _type(d: dict) -> str:
     hint = (d.get("post_hint") or "").lower()
     target = d.get("url") or ""
     host = urlsplit(target).netloc.lower() if isinstance(target, str) else ""
-    if d.get("is_video") or hint in ("hosted:video", "rich:video", "video") or (d.get("secure_media") or {}).get("reddit_video"):
+    if hint in ("hosted:video", "rich:video", "video") or host == "v.redd.it":
         return "video"
     if hint == "image" or host == "i.redd.it":
         return "photo"
@@ -83,7 +83,7 @@ def parse_archive_posts(payload: dict) -> list[RawItem]:
             lang=guess_lang(" ".join(part for part in (title, body) if part)),
             genre=genre_for_subreddit(subreddit),
             venue=f"r/{subreddit}" if subreddit else None,
-            thumb_url=(html.unescape((((d.get("preview") or {}).get("images") or [{}])[0].get("source") or {}).get("url") or "") or None),
+            thumb_url=(d.get("url") if _type(d) == "photo" and isinstance(d.get("url"), str) and d.get("url").startswith("https://") else None),
             embed_url=(f"https://www.redditmedia.com/r/{subreddit}/comments/{pid}/?embed=true&autoplay=false" if _type(d) == "video" and subreddit else None),
             is_nsfw=bool(d.get("over_18")),
             likes=d.get("score"),
