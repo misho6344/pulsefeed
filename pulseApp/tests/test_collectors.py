@@ -405,3 +405,38 @@ def test_reddit_video_metadata_enrichment_stores_signed_streams_and_thumbnail(cf
     assert row["hls_url"] == "https://v.redd.it/vid123/HLSPlaylist.m3u8?token=xyz&v=1"
     assert len(calls) == 2 and calls[1][1] == "/api/posts/ids" and all(call[2] is None for call in calls)
     assert col._err == 0 and col._ok == 1
+
+
+def test_reddit_external_link_post_uses_archive_preview_without_extra_search(cfg):
+    calls = []
+
+    def handler(req):
+        calls.append((req.url.path, dict(req.url.params)))
+        if req.url.path == "/api/posts/search":
+            return httpx.Response(200, json={"data": [
+                {"id": "article123", "title": "Tabletop Simulator update", "selftext": "",
+                 "author": "writer", "subreddit": "gaming", "created_utc": int(time.time()) - 60,
+                 "post_hint": "link", "url": "https://www.wargamer.com/tabletop-simulator/new-build"},
+                {"id": "text123", "title": "Plain text linkless post", "selftext": "",
+                 "author": "writer2", "subreddit": "gaming", "created_utc": int(time.time()) - 30},
+            ]})
+        if req.url.path == "/api/posts/ids":
+            assert req.url.params["ids"] == "article123"
+            return httpx.Response(200, json={"data": [{
+                "id": "article123", "thumbnail": "https://www.wargamer.com/wp-content/sites/wargamer/2026/12/tabletop-simulator-550x309.jpg",
+            }]})
+        raise AssertionError(f"unexpected request: {req.url}")
+
+    svc = make_svc(cfg, handler, reddit_sources=("gaming/hot",), reddit_poll_s=0)
+
+    async def go():
+        RATE.configure("reddit", 0)
+        col = RedditCollector(svc)
+        await col.cycle()
+        return col
+
+    col = run(go())
+    row = svc.db.one("SELECT thumb_url FROM items WHERE external_id='article123'")
+    assert row["thumb_url"] == "https://www.wargamer.com/wp-content/sites/wargamer/2026/12/tabletop-simulator-550x309.jpg"
+    assert [path for path, _ in calls] == ["/api/posts/search", "/api/posts/ids"]
+    assert col._err == 0 and col._ok == 1
