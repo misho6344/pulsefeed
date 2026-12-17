@@ -377,7 +377,7 @@ def test_reddit_video_metadata_enrichment_stores_signed_streams_and_thumbnail(cf
                 "num_comments": 8, "over_18": False,
                 "post_hint": "hosted:video", "url": "https://v.redd.it/vid123",
             }]})
-        if req.url.host == "www.reddit.com":
+        if req.url.host == "api.pullpush.io":
             return httpx.Response(200, json={"data": {"children": [{
                 "data": {
                     "id": "vid123", "post_hint": "hosted:video",
@@ -405,5 +405,5 @@ def test_reddit_video_metadata_enrichment_stores_signed_streams_and_thumbnail(cf
     assert row["thumb_url"] == "https://b.thumbs.redditmedia.com/poster.jpg"
     assert row["embed_url"] == "https://v.redd.it/vid123/DASHPlaylist.mpd?token=abc&v=1"
     assert row["hls_url"] == "https://v.redd.it/vid123/HLSPlaylist.m3u8?token=xyz&v=1"
-    assert len(calls) == 2 and all(call[2] is None for call in calls)
+    assert len(calls) == 2 and calls[1][0] == "api.pullpush.io" and all(call[2] is None for call in calls)
     assert col._err == 0 and col._ok == 1
