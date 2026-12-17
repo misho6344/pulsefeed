@@ -50,6 +50,18 @@ def test_feed_filters(client):
     assert [e["lang"] for e in client.get("/api/v1/feed?lang=ka").json()["items"]] == ["ka"]
 
 
+def test_civilge_platform_filter_aliases_to_unified_x(client):
+    svc = client.app.state.svc
+    item_id = add_item(svc.db, "x", "civilge:123", published=NOW - 300, author="Civil Georgia")
+    for step in range(4):
+        add_snap(svc.db, item_id, NOW - 1800 + step * 600, likes=10 + step)
+    boards = svc.ranker.run_once(now=NOW)
+    svc.hub.publish(boards.hot, boards.day, boards.provisional)
+    response = client.get("/api/v1/feed?platforms=civilge").json()
+    assert response["items"]
+    assert all(item["platform"] == "x" for item in response["items"])
+
+
 def test_feed_pagination(client):
     p1 = client.get("/api/v1/feed?limit=4").json()
     assert len(p1["items"]) == 4 and p1["next_cursor"] == "4"
