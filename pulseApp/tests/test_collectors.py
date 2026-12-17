@@ -311,3 +311,11 @@ def test_discovery_pauses_at_80_percent_but_refresh_continues(cfg):
     col = run(go())
     assert all("chart" not in c for c in calls) and any("id" in c for c in calls)     # აღმოჩენა არ იყო, განახლება იყო
     assert "80%" in col.status.note
+
+
+
+def test_default_youtube_category_regions_include_georgia():
+    from app.config import Config
+
+    assert "GE" in Config().yt_regions
+    assert "GE" in Config().yt_category_regions
