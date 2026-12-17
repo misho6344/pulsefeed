@@ -96,7 +96,7 @@ class Ranker:
                    sc.velocity, sc.n, sc.last_e, sc.seen_ts, sc.views, sc.likes, sc.comments, sc.shares
             FROM scores sc JOIN items i ON i.id = sc.item_id
             WHERE i.dup_of IS NULL
-              AND (i.published_at >= ? OR (i.platform='x' AND i.published_at >= ?))
+              AND (i.published_at >= ? OR (i.platform IN ('x','civilge') AND i.published_at >= ?))
               AND sc.seen_ts >= ?
         """
         if cfg.nsfw_filter:

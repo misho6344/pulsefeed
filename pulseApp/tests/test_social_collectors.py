@@ -8,7 +8,6 @@ import httpx
 import pytest
 
 from app.collectors import instagram as ig
-from app.collectors import x as xc
 from app.collectors.social import extract_balanced, passes_filters
 from app.config import load_config
 from app.hub import parse_platforms
@@ -114,21 +113,6 @@ def test_instagram_forbidden_html_raises_fetch_error():
         asyncio.run(run())
 
 
-# ---------- X
-def test_x_timeline_parses_media_and_drops_text_only():
-    items = xc.parse_timeline_html(TIMELINE_HTML, "acc", BLOCKED)
-    assert [i.external_id for i in items] == ["111"]   # 222 არ აქვს thumbnail → გამოვიდა
-    t = items[0]
-    assert t.type == "photo" and t.likes == 7 and t.author == "Acc"
-    assert t.url == "https://x.com/acc/status/111"
-    assert t.body == "hi there"                        # HTML ტეგები მოიხსნა
-    assert t.published_at == 1797501600                # 2026-12-17 10:00:00 UTC
-
-
-def test_x_missing_next_data_returns_empty():
-    assert xc.parse_timeline_html("<html></html>", "acc", BLOCKED) == []
-
-
 # ---------- კონფიგურაცია და ალიასები
 def test_config_reads_social_accounts_from_env(monkeypatch, tmp_path):
     monkeypatch.setenv("INSTAGRAM_ACCOUNTS", "alpha, beta")
@@ -142,15 +126,16 @@ def test_config_reads_social_accounts_from_env(monkeypatch, tmp_path):
 
 def test_social_platforms_have_aliases():
     assert parse_platforms("ig,tw") == {"instagram", "x"}
+    assert parse_platforms("civil.ge") == {"civilge"}
     assert parse_platforms("instagram,reddit") == {"instagram", "reddit"}
 
 
 # ---------- ბოლოდან ბოლომდე ingest-ით
 def test_social_items_are_ingested_and_deduplicated(stack):
-    items = ig.parse_profile_html(PROFILE_HTML, "someone", BLOCKED) + xc.parse_timeline_html(TIMELINE_HTML, "acc", BLOCKED)
+    items = ig.parse_profile_html(PROFILE_HTML, "someone", BLOCKED)
     first = stack["ingestor"].ingest(items, now=1_800_000_000)
-    assert first.new == 3
+    assert first.new == 2
     again = stack["ingestor"].ingest(items, now=1_800_000_000)
     assert again.new == 0
     rows = stack["db"].query("SELECT platform, external_id FROM items ORDER BY platform, external_id")
-    assert [(r["platform"], r["external_id"]) for r in rows] == [("instagram", "AAA"), ("instagram", "BBB"), ("x", "111")]
+    assert [(r["platform"], r["external_id"]) for r in rows] == [("instagram", "AAA"), ("instagram", "BBB")]

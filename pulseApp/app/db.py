@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS items (
   platform TEXT NOT NULL,
   external_id TEXT NOT NULL,
   url TEXT NOT NULL,
+  canonical_url TEXT,
   author TEXT,
   author_url TEXT,
   venue TEXT,
@@ -110,6 +111,9 @@ class DB:
                 self.conn.execute("ALTER TABLE items ADD COLUMN genre TEXT")
             if "hls_url" not in cols:
                 self.conn.execute("ALTER TABLE items ADD COLUMN hls_url TEXT")
+            if "canonical_url" not in cols:
+                self.conn.execute("ALTER TABLE items ADD COLUMN canonical_url TEXT")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_canonical ON items (canonical_url)")
 
     def execute(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:
         with self.lock:

@@ -92,25 +92,56 @@ class Ingestor:
         genre = it.genre if it.genre in GENRES else None
         lang = it.lang or guess_lang(f"{title or ''} {body or ''}")
 
+        preserve_metrics = False
         row = conn.execute(
             "SELECT id FROM items WHERE platform=? AND external_id=?", (it.platform, it.external_id)
         ).fetchone()
+        # X post and Civil.ge article become one feed item when their canonical article URL matches.
+        if row is None and it.canonical_url:
+            row = conn.execute(
+                "SELECT id FROM items WHERE canonical_url=? ORDER BY CASE platform WHEN 'civilge' THEN 0 ELSE 1 END LIMIT 1",
+                (safe_url(it.canonical_url),),
+            ).fetchone()
         if row:
             item_id = row["id"]
-            conn.execute(
-                "UPDATE items SET title=COALESCE(?,title), type=?, thumb_url=COALESCE(?,thumb_url), embed_url=COALESCE(?,embed_url), hls_url=COALESCE(?,hls_url), is_nsfw=?, genre=COALESCE(?,genre), lang=COALESCE(?,lang), venue=COALESCE(?,venue) WHERE id=?",
-                (title, itype, safe_url(it.thumb_url), safe_url(it.embed_url), safe_url(it.hls_url), int(it.is_nsfw), genre, lang, _clip(it.venue, 100), item_id),
-            )
+            if it.platform == "civilge":
+                # RSS owns canonical article identity/content; preserve X snapshots already attached to this row.
+                conn.execute(
+                    "UPDATE items SET platform='civilge', external_id=?, url=?, author=?, author_url=?, "
+                    "title=COALESCE(?,title), body=COALESCE(?,body), canonical_url=COALESCE(?,canonical_url), "
+                    "type=?, thumb_url=COALESCE(?,thumb_url), embed_url=COALESCE(?,embed_url), "
+                    "hls_url=COALESCE(?,hls_url), is_nsfw=?, genre=COALESCE(?,genre), "
+                    "lang=COALESCE(?,lang), venue=COALESCE(?,venue) WHERE id=?",
+                    (it.external_id, url, author, safe_url(it.author_url), title, body, safe_url(it.canonical_url),
+                     itype, safe_url(it.thumb_url), safe_url(it.embed_url), safe_url(it.hls_url), int(it.is_nsfw),
+                     genre, lang, _clip(it.venue, 100), item_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE items SET canonical_url=COALESCE(?,canonical_url), "
+                    "thumb_url=COALESCE(?,thumb_url), embed_url=COALESCE(?,embed_url), "
+                    "hls_url=COALESCE(?,hls_url), is_nsfw=?, genre=COALESCE(?,genre), "
+                    "lang=COALESCE(?,lang), venue=COALESCE(?,venue) WHERE id=?",
+                    (safe_url(it.canonical_url), safe_url(it.thumb_url), safe_url(it.embed_url),
+                     safe_url(it.hls_url), int(it.is_nsfw), genre, lang, _clip(it.venue, 100), item_id),
+                )
+            if it.platform == "civilge":
+                has_metrics = conn.execute(
+                    "SELECT 1 FROM snapshots WHERE item_id=? AND "
+                    "(views IS NOT NULL OR likes IS NOT NULL OR comments IS NOT NULL OR shares IS NOT NULL) LIMIT 1",
+                    (item_id,),
+                ).fetchone()
+                preserve_metrics = bool(has_metrics)
             res.updated += 1
         else:
             h = simhash(f"{title or ''} {body or ''}")
             dup_of = self.index.find(h) if h is not None else None
             cur = conn.execute(
-                "INSERT INTO items (platform, external_id, url, author, author_url, venue, type, title, body, lang, genre,"
+                "INSERT INTO items (platform, external_id, url, canonical_url, author, author_url, venue, type, title, body, lang, genre,"
                 " thumb_url, embed_url, hls_url, published_at, first_seen_at, content_hash, dup_of, is_nsfw)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
-                    it.platform, it.external_id, url, author, safe_url(it.author_url), _clip(it.venue, 100),
+                    it.platform, it.external_id, url, safe_url(it.canonical_url), author, safe_url(it.author_url), _clip(it.venue, 100),
                     itype, title, body, lang, genre or "other", safe_url(it.thumb_url), safe_url(it.embed_url), safe_url(it.hls_url), published, now,
                     to_signed64(h) if h is not None else None, dup_of, int(it.is_nsfw),
                 ),
@@ -122,7 +153,8 @@ class Ingestor:
                 self.index.add(item_id, h, now)
             res.new += 1
 
-        self._snapshot(conn, item_id, it, now, res)
+        if not preserve_metrics:
+            self._snapshot(conn, item_id, it, now, res)
 
     def _snapshot(self, conn, item_id: int, it: RawItem, now: int, res: IngestResult) -> None:
         views, likes, comments, shares = _count(it.views), _count(it.likes), _count(it.comments), _count(it.shares)

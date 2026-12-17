@@ -11,18 +11,19 @@ class RawItem:
     platform: str
     external_id: str
     url: str
-    type: str                        # video | photo | post | text
-    published_at: int                # epoch წამები (UTC)
+    type: str
+    published_at: int
     title: str | None = None
     body: str | None = None
     author: str | None = None
     author_url: str | None = None
-    venue: str | None = None         # მაგ. "r/worldnews"
+    venue: str | None = None
     lang: str | None = None
     genre: str | None = None
     thumb_url: str | None = None
     embed_url: str | None = None
     hls_url: str | None = None
+    canonical_url: str | None = None
     is_nsfw: bool = False
     views: int | None = None
     likes: int | None = None
@@ -57,18 +58,14 @@ _LATIN = re.compile(r"[A-Za-z]")
 
 
 def guess_lang(text: str | None) -> str | None:
-    """უხეში ევრისტიკა დამწერლობით. ლათინურს 'en'-ად თვლის (ნიმუშისთვის საკმარისია)."""
+    """უხეში ევრისტიკა დამწერლობით."""
     if not text:
         return None
     counts = {
-        "ka": len(_GEORGIAN.findall(text)),
-        "ru": len(_CYRILLIC.findall(text)),
-        "ar": len(_ARABIC.findall(text)),
-        "hi": len(_DEVANAGARI.findall(text)),
-        "ko": len(_HANGUL.findall(text)),
-        "ja": len(_KANA.findall(text)),
-        "zh": len(_HAN.findall(text)),
-        "en": len(_LATIN.findall(text)),
+        "ka": len(_GEORGIAN.findall(text)), "ru": len(_CYRILLIC.findall(text)),
+        "ar": len(_ARABIC.findall(text)), "hi": len(_DEVANAGARI.findall(text)),
+        "ko": len(_HANGUL.findall(text)), "ja": len(_KANA.findall(text)),
+        "zh": len(_HAN.findall(text)), "en": len(_LATIN.findall(text)),
     }
     if counts["ja"]:
         counts["zh"] = 0

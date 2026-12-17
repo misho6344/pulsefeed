@@ -88,7 +88,7 @@ class Services:
         cut_snap = now - cfg.snapshot_retention_days * 86400
         cut_item = now - cfg.retention_days * 86400
         cut_x = now - cfg.x_max_age_days * 86400
-        expired = "(platform='x' AND first_seen_at < ?) OR (platform!='x' AND first_seen_at < ?)"
+        expired = "(platform IN ('x','civilge') AND first_seen_at < ?) OR (platform NOT IN ('x','civilge') AND first_seen_at < ?)"
         with self.db.tx() as c:
             s = c.execute("DELETE FROM snapshots WHERE taken_at < ?", (cut_snap,)).rowcount
             c.execute(f"DELETE FROM snapshots WHERE item_id IN (SELECT id FROM items WHERE {expired})", (cut_x, cut_item))
@@ -114,6 +114,7 @@ class Services:
 
     # ------------------------------------------------------------------
     async def start(self, with_collectors: bool = True) -> None:
+        from .collectors.civilge import CivilGeCollector
         from .collectors.demo import DemoCollector
         from .collectors.instagram import InstagramCollector
         from .collectors.reddit import RedditCollector
@@ -130,7 +131,7 @@ class Services:
             if self.cfg.demo:
                 collectors = [DemoCollector(self)]
             else:
-                collectors = [YouTubeCollector(self), RedditCollector(self)]
+                collectors = [YouTubeCollector(self), RedditCollector(self), CivilGeCollector(self)]
                 if self.cfg.instagram_accounts:
                     collectors.append(InstagramCollector(self))
                 if self.cfg.x_accounts:
