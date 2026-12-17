@@ -98,8 +98,8 @@ class Ingestor:
         if row:
             item_id = row["id"]
             conn.execute(
-                "UPDATE items SET title=COALESCE(?,title), type=?, thumb_url=COALESCE(?,thumb_url), embed_url=COALESCE(?,embed_url), is_nsfw=?, genre=COALESCE(?,genre) WHERE id=?",
-                (title, itype, safe_url(it.thumb_url), safe_url(it.embed_url), int(it.is_nsfw), genre, item_id),
+                "UPDATE items SET title=COALESCE(?,title), type=?, thumb_url=COALESCE(?,thumb_url), embed_url=COALESCE(?,embed_url), hls_url=COALESCE(?,hls_url), is_nsfw=?, genre=COALESCE(?,genre) WHERE id=?",
+                (title, itype, safe_url(it.thumb_url), safe_url(it.embed_url), safe_url(it.hls_url), int(it.is_nsfw), genre, item_id),
             )
             res.updated += 1
         else:
@@ -107,11 +107,11 @@ class Ingestor:
             dup_of = self.index.find(h) if h is not None else None
             cur = conn.execute(
                 "INSERT INTO items (platform, external_id, url, author, author_url, venue, type, title, body, lang, genre,"
-                " thumb_url, embed_url, published_at, first_seen_at, content_hash, dup_of, is_nsfw)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " thumb_url, embed_url, hls_url, published_at, first_seen_at, content_hash, dup_of, is_nsfw)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     it.platform, it.external_id, url, author, safe_url(it.author_url), _clip(it.venue, 100),
-                    itype, title, body, lang, genre or "other", safe_url(it.thumb_url), safe_url(it.embed_url), published, now,
+                    itype, title, body, lang, genre or "other", safe_url(it.thumb_url), safe_url(it.embed_url), safe_url(it.hls_url), published, now,
                     to_signed64(h) if h is not None else None, dup_of, int(it.is_nsfw),
                 ),
             )
