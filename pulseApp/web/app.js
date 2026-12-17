@@ -155,12 +155,13 @@
     var playToken = mediaPlayToken;
     var videoId = match[1];
     var originalNodes = container.classList && container.classList.contains("media")
-      ? Array.prototype.map.call(container.childNodes, function (node) { return node.cloneNode(true); }) : null;
+      ? Array.prototype.slice.call(container.childNodes) : null;
     trigger.disabled = true;
     trigger.textContent = T.loading;
     var player = null;
     var hls = null;
     var failed = false;
+    var hlsStarted = false;
     var video = null;
 
     function showFailure() {
@@ -208,7 +209,8 @@
     }
 
     function startHlsFallback() {
-      if (failed || playToken !== mediaPlayToken || (hls && hls.media === video)) return;
+      if (failed || hlsStarted || playToken !== mediaPlayToken) return;
+      hlsStarted = true;
       if (player) { try { player.reset(); } catch (e) {} player = null; }
       loadHlsPlayer().then(function (Hls) {
         if (playToken !== mediaPlayToken || failed) return;
@@ -339,7 +341,7 @@
       play.addEventListener("click", function () {
         stopActiveMedia();
         var token = mediaPlayToken;
-        var posterNodes = Array.prototype.map.call(media.childNodes, function (node) { return node.cloneNode(true); });
+        var posterNodes = Array.prototype.slice.call(media.childNodes);
         function restoreCard() {
           media.textContent = "";
           posterNodes.forEach(function (node) { media.appendChild(node); });
