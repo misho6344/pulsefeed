@@ -75,7 +75,7 @@ def parse_rss_items(xml: str, handle: str, blocked: tuple[str, ...] = (),
         description = _child_text(node, "description")
         published = _dt(_child_text(node, "pubdate") or _child_text(node, "published") or _child_text(node, "updated"))
         match = STATUS_RE.search(link)
-        if not match or published is None or published > future_limit or published < cutoff:
+        if not match or published is None or published > future_limit:
             continue
         sid = match.group(1)
         if sid in seen:
@@ -97,7 +97,8 @@ def parse_rss_items(xml: str, handle: str, blocked: tuple[str, ...] = (),
             lang=guess_lang(body), views=None,
         )))
     rows.sort(key=lambda pair: pair[0], reverse=True)
-    return [item for _, item in rows]
+    # Sort first, then apply the configured age gate so pinned/feed order cannot affect selection.
+    return [item for published, item in rows if published >= cutoff]
 
 
 def _newest(items: list[RawItem]) -> datetime | None:
