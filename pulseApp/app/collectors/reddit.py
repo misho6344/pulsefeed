@@ -5,7 +5,7 @@ import asyncio
 import html
 import logging
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from ..http import RATE, FetchError, fetch_with_policy
 from ..genres import genre_for_subreddit
@@ -30,11 +30,36 @@ def _post_url(d: dict) -> str | None:
     return f"https://www.reddit.com/comments/{pid}/"
 
 
+def _youtube_embed_url(target: object) -> str | None:
+    """Convert supported public YouTube URLs to a privacy-enhanced embed URL."""
+    if not isinstance(target, str):
+        return None
+    try:
+        parts = urlsplit(target)
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or host not in {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}:
+        return None
+    video_id = None
+    if host == "youtu.be":
+        video_id = parts.path.strip("/").split("/", 1)[0]
+    elif parts.path == "/watch":
+        video_id = (parse_qs(parts.query).get("v") or [None])[0]
+    else:
+        segments = [x for x in parts.path.split("/") if x]
+        if len(segments) >= 2 and segments[0] in {"shorts", "live", "embed"}:
+            video_id = segments[1]
+    if not isinstance(video_id, str) or len(video_id) != 11 or not all(ch.isalnum() or ch in "_-" for ch in video_id):
+        return None
+    return f"https://www.youtube-nocookie.com/embed/{video_id}"
+
+
 def _type(d: dict) -> str:
     hint = (d.get("post_hint") or "").lower()
     target = d.get("url") or ""
     host = urlsplit(target).netloc.lower() if isinstance(target, str) else ""
-    if hint in ("hosted:video", "rich:video", "video") or host == "v.redd.it":
+    if hint in ("hosted:video", "rich:video", "video") or host == "v.redd.it" or _youtube_embed_url(target):
         return "video"
     if hint == "image" or host == "i.redd.it":
         return "photo"
@@ -171,8 +196,9 @@ def parse_archive_posts(payload: dict) -> list[RawItem]:
             genre=genre_for_subreddit(subreddit),
             venue=f"r/{subreddit}" if subreddit else None,
             thumb_url=(d.get("url") if _type(d) == "photo" and isinstance(d.get("url"), str) and d.get("url").startswith("https://") else None),
-            # DASH/HLS signed URLs are filled from Reddit's public listing metadata.
-            embed_url=None,
+            # Reddit-hosted video manifests are enriched separately; external YouTube
+            # links can be embedded directly using YouTube's privacy-enhanced player.
+            embed_url=_youtube_embed_url(d.get("url")),
             is_nsfw=bool(d.get("over_18")),
             likes=d.get("score"),
             comments=d.get("num_comments"),
