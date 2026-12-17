@@ -22,9 +22,9 @@ def _rss(*items):
 
 def test_rss_parser_discards_old_pinned_post_and_keeps_today_posts_sorted():
     xml = _rss(
-        _item("oldpinned", "Tue, 14 Jan 2025 08:00:00 +0000", "Pinned old update"),
-        _item("today1", "Thu, 17 Dec 2026 15:28:00 +0000", "Today's dog law story"),
-        _item("today2", "Thu, 17 Dec 2026 19:10:00 +0000", "Latest Civil Georgia update"),
+        _item("10001", "Tue, 14 Jan 2025 08:00:00 +0000", "Pinned old update"),
+        _item("10002", "Thu, 17 Dec 2026 15:28:00 +0000", "Today's dog law story"),
+        _item("10003", "Thu, 17 Dec 2026 19:10:00 +0000", "Latest Civil Georgia update"),
     )
     items = parse_rss_items(xml, "CivilGe", max_age_days=30, now=NOW)
     assert [item.external_id for item in items] == ["today2", "today1"]
@@ -34,9 +34,9 @@ def test_rss_parser_discards_old_pinned_post_and_keeps_today_posts_sorted():
 
 def test_rss_parser_skips_missing_and_future_dates():
     xml = _rss(
-        _item("missing", "", "Missing date story"),
-        _item("future", "Fri, 18 Dec 2026 01:00:00 +0000", "Future story"),
-        _item("recent", "Thu, 17 Dec 2026 15:28:00 +0000", "Current story"),
+        _item("10004", "", "Missing date story"),
+        _item("10005", "Fri, 18 Dec 2026 01:00:00 +0000", "Future story"),
+        _item("10006", "Thu, 17 Dec 2026 15:28:00 +0000", "Current story"),
     )
     items = parse_rss_items(xml, "CivilGe", max_age_days=30, now=NOW)
     assert [item.external_id for item in items] == ["recent"]
