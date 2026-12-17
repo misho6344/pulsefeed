@@ -8,11 +8,9 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
-from html.parser import HTMLParser
-from urllib.parse import urlsplit, urlunsplit
 
-from ..http import RATE, FetchError, fetch_with_policy
-from ..models import RawItem, guess_lang, safe_url
+from ..http import RATE, fetch_with_policy
+from ..models import RawItem, guess_lang
 from .base import BaseCollector
 from .social import clean_caption, make_raw, passes_filters, title_from
 
