@@ -286,3 +286,28 @@ def test_youtube_category_discovery_and_unsupported_charts(cfg):
     assert all("maxResults" in c for c in calls)
     assert col._err == 0 and col.status.note == ""                    # 400 ჩარტზე შეცდომად არ ითვლება
     assert svc.db.one("SELECT COUNT(*) c FROM items")["c"] == 2
+
+
+def test_discovery_pauses_at_80_percent_but_refresh_continues(cfg):
+    calls = []
+
+    def handler(req):
+        calls.append(dict(req.url.params))
+        return httpx.Response(200, json=YT)
+
+    svc = make_svc(cfg, handler, yt_regions=("US",), yt_categories=("10",), yt_category_regions=("US",), yt_daily_budget=10)
+    assert svc.quota.spend(9)                                   # 90% დახარჯულია
+
+    async def go():
+        RATE.configure("youtube", 0)
+        col = YouTubeCollector(svc)
+        col._next_discover = col._next_category = 0
+        col._next_refresh = 0
+        svc.db.execute("INSERT INTO items (platform, external_id, url, type, published_at, first_seen_at) VALUES ('youtube','abc','https://x.test','video',?,?)",
+                       (int(time.time()) - 60, int(time.time()) - 60))
+        await col.cycle()
+        return col
+
+    col = run(go())
+    assert all("chart" not in c for c in calls) and any("id" in c for c in calls)     # აღმოჩენა არ იყო, განახლება იყო
+    assert "80%" in col.status.note

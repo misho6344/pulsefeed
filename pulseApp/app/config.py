@@ -64,11 +64,11 @@ class Config:
     yt_daily_budget: int = 9000          # ოფიციალური ლიმიტი 10 000; 1000 რეზერვია
     yt_discover_s: int = 600
     yt_refresh_s: int = 300
-    yt_refresh_max: int = 150
+    yt_refresh_max: int = 300
     # ჟანრების მიხედვით ცალკე შეგროვება (mostPopular თითქმის მხოლოდ გეიმინგს/მუსიკას იძლევა): 1 ერთეული თითო (კატეგორია×რეგიონი)
     yt_categories: tuple[str, ...] = ("10", "17", "20", "25", "28", "23", "24", "27", "15", "26")
-    yt_category_regions: tuple[str, ...] = ("US", "GB")
-    yt_category_s: int = 900
+    yt_category_regions: tuple[str, ...] = ("US", "GB", "DE", "IN", "BR")
+    yt_category_s: int = 1200
 
     # --- Reddit
     reddit_sources: tuple[str, ...] = DEFAULT_REDDIT_SOURCES
@@ -88,7 +88,7 @@ class Config:
     max_age_h: int = 168                 # ამაზე ძველი პოსტი დაფაზე არ ჩანს
     author_cap: int = 3
     author_cap_window: int = 100
-    board_size: int = 300
+    board_size: int = 500
     page_size: int = 60
 
     # --- API
@@ -115,10 +115,10 @@ def load_config(**overrides) -> Config:
         yt_daily_budget=int(g("YT_DAILY_BUDGET", "9000")),
         yt_discover_s=int(g("YT_DISCOVER_S", "600")),
         yt_refresh_s=int(g("YT_REFRESH_S", "300")),
-        yt_refresh_max=int(g("YT_REFRESH_MAX", "150")),
+        yt_refresh_max=int(g("YT_REFRESH_MAX", "300")),
         yt_categories=_csv(g("YT_CATEGORIES", "10,17,20,25,28,23,24,27,15,26")),
-        yt_category_regions=_csv(g("YT_CATEGORY_REGIONS", "US,GB")),
-        yt_category_s=int(g("YT_CATEGORY_S", "900")),
+        yt_category_regions=_csv(g("YT_CATEGORY_REGIONS", "US,GB,DE,IN,BR")),
+        yt_category_s=int(g("YT_CATEGORY_S", "1200")),
         reddit_sources=_csv(g("REDDIT_SOURCES", "")) or DEFAULT_REDDIT_SOURCES,
         reddit_poll_s=int(g("REDDIT_POLL_S", "300")),
         reddit_client_id=g("REDDIT_CLIENT_ID", "").strip(),

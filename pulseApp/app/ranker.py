@@ -132,7 +132,7 @@ class Ranker:
         young = [c for c in cands if c["n"] < cfg.min_samples]
         prov: list[tuple] = []
         prov_day: list[tuple] = []
-        need_hot, need_day = cfg.page_size - len(hot_sorted), cfg.page_size - len(day_sorted)
+        need_hot, need_day = cfg.board_size - len(hot_sorted), cfg.board_size - len(day_sorted)
         if need_hot > 0:
             fresh_young = [c for c in young if c["seen_ts"] >= fresh_cut]
             prov = sorted(

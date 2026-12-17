@@ -166,9 +166,17 @@ class YouTubeCollector(BaseCollector):
         res = await asyncio.to_thread(self.svc.ingestor.ingest, items)
         self.status.items_total += res.new
 
+    def _discovery_allowed(self) -> bool:
+        """ბიუჯეტის 80%-ის მერე ახალ ვიდეოებს აღარ ვეძებთ — დარჩენილი განახლებას (refresh) ეყოფა."""
+        return self.quota.used() < 0.8 * self.quota.budget
+
     async def cycle(self) -> int:
         now = time.time()
         total = 0
+        if now >= self._next_discover and not self._discovery_allowed():
+            self._next_discover = now + self.svc.cfg.yt_discover_s
+        if now >= self._next_category and not self._discovery_allowed():
+            self._next_category = now + self.svc.cfg.yt_category_s
         if now >= self._next_discover:
             self._next_discover = now + self.svc.cfg.yt_discover_s
             for region in self.svc.cfg.yt_regions:
@@ -204,6 +212,8 @@ class YouTubeCollector(BaseCollector):
                 self.mark(True)
                 total += len(items)
                 await self._ingest(items)
+        if not self.status.note and not self._discovery_allowed():
+            self.status.note = "კვოტის 80% დაიხარჯა — ახალი ვიდეოების ძებნა დროებით გამორთულია"
         self.status.extra = {"quota_used": self.quota.used(), "quota_budget": self.quota.budget,
                              "next_update_at": int(min(self._next_discover, self._next_refresh, self._next_category))}
         return total
