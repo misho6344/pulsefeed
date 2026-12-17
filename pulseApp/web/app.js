@@ -319,6 +319,14 @@
     body.appendChild(h);
 
     if (it.platform === "reddit") {
+      // Show the archived post text directly on the card, like a content preview.
+      // Keep the full body lazy-loaded in the detail dialog to keep the feed light.
+      if (it.body) {
+        var preview = el("p", "post-preview");
+        var cleanPreview = String(it.body).replace(/\\s+/g, " ").trim();
+        preview.textContent = cleanPreview.length > 260 ? cleanPreview.slice(0, 257) + "…" : cleanPreview;
+        body.appendChild(preview);
+      }
       var detailButton = el("button", "ghost post-open", T.viewPost);
       detailButton.type = "button";
       detailButton.addEventListener("click", function () { openRedditPost(it); });
