@@ -56,6 +56,7 @@ class Config:
     port: int = 8000
     db_path: str = str(ROOT / "data" / "pulsefeed.db")
     demo: bool = False
+    trust_proxy: bool = False            # ჰოსტინგზე (Render) რეალური IP მოდის X-Forwarded-For-იდან
 
     # --- YouTube
     yt_api_key: str = ""
@@ -99,13 +100,15 @@ class Config:
 
 
 def load_config(**overrides) -> Config:
-    env = {**_load_dotenv(ROOT / ".env"), **os.environ}
+    # ცარიელი გარემოს ცვლადი (მაგ. ჰოსტინგის პანელში დაუწერელი) .env-ის მნიშვნელობას არ აუქმებს
+    env = {**_load_dotenv(ROOT / ".env"), **{k: v for k, v in os.environ.items() if v != ""}}
     g = env.get
     cfg = Config(
         host=g("HOST", "127.0.0.1"),
         port=int(g("PORT", "8000")),
         db_path=g("DB_PATH", str(ROOT / "data" / "pulsefeed.db")),
         demo=_bool(g("PULSEFEED_DEMO", "0")),
+        trust_proxy=_bool(g("TRUST_PROXY", "0")),
         yt_api_key=g("YT_API_KEY", "").strip(),
         yt_regions=_csv(g("YT_REGIONS", "US,GB,DE,IN,BR,GE")),
         yt_daily_budget=int(g("YT_DAILY_BUDGET", "9000")),

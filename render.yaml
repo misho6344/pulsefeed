@@ -1,0 +1,23 @@
+# Render Blueprint: Dashboard → New → Blueprint → აირჩიე ეს რეპო
+services:
+  - type: web
+    name: pulsefeed
+    runtime: python
+    plan: free
+    region: frankfurt
+    rootDir: pulseApp
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m app
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: HOST
+        value: 0.0.0.0
+      - key: TRUST_PROXY
+        value: "1"
+      - key: YT_API_KEY
+        sync: false            # Render გკითხავს გასაღებს; თუ ცარიელი დატოვე, გამოიყენება pulseApp/.env
+      - key: YT_DAILY_BUDGET
+        value: "5000"          # უფასო ტირზე ბაზა რესტარტზე ნულდება, ამიტომ კვოტის ბიუჯეტი დაბალია
