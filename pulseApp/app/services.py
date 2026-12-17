@@ -114,6 +114,7 @@ class Services:
 
     # ------------------------------------------------------------------
     async def start(self, with_collectors: bool = True) -> None:
+        from .collectors.civilge import CivilGeCollector
         from .collectors.demo import DemoCollector
         from .collectors.instagram import InstagramCollector
         from .collectors.reddit import RedditCollector
@@ -130,7 +131,7 @@ class Services:
             if self.cfg.demo:
                 collectors = [DemoCollector(self)]
             else:
-                collectors = [YouTubeCollector(self), RedditCollector(self)]
+                collectors = [YouTubeCollector(self), RedditCollector(self), CivilGeCollector(self)]
                 if self.cfg.instagram_accounts:
                     collectors.append(InstagramCollector(self))
                 if self.cfg.x_accounts:
