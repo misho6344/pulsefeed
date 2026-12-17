@@ -277,7 +277,38 @@ class RedditCollector(BaseCollector):
                 # The archive search endpoint exposes only discovery fields. Try its
                 # ID lookup for richer stored records in one batch; this is same-provider,
                 # no-auth enrichment and safely degrades when media fields are absent.
-                media_items = [x for x in items if x.type in ("video", "photo", "post")]
+                raw_rows = payload.get("data") or []
+                if isinstance(raw_rows, dict):
+                    raw_rows = [child.get("data") for child in (raw_rows.get("children") or []) if isinstance(child, dict)]
+                raw_by_id = {
+                    str(row.get("id")): row for row in raw_rows
+                    if isinstance(row, dict) and row.get("id")
+                } if isinstance(raw_rows, list) else {}
+
+                def has_external_link(item: RawItem) -> bool:
+                    row = raw_by_id.get(item.external_id) or {}
+                    target = row.get("url")
+                    if not isinstance(target, str):
+                        return False
+                    try:
+                        parts = urlsplit(target)
+                    except ValueError:
+                        return False
+                    host = (parts.hostname or "").lower()
+                    if parts.scheme != "https" or not host:
+                        return False
+                    return not (
+                        host == "reddit.com" or host.endswith(".reddit.com")
+                        or host == "redd.it" or host.endswith(".redd.it")
+                        or host in {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}
+                    )
+
+                # Skip plain text posts: metadata lookup is only useful for hosted media
+                # and actual outbound links. This keeps the extra request payload small.
+                media_items = [
+                    x for x in items
+                    if x.type in ("video", "photo") or (x.type == "post" and has_external_link(x))
+                ]
                 if media_items:
                     enriched = 0
                     try:
