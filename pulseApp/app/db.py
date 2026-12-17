@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS items (
   genre TEXT,
   thumb_url TEXT,
   embed_url TEXT,
+  hls_url TEXT,
   published_at INTEGER NOT NULL,
   first_seen_at INTEGER NOT NULL,
   content_hash INTEGER,
@@ -107,6 +108,8 @@ class DB:
             cols = {r[1] for r in self.conn.execute("PRAGMA table_info(items)")}
             if "genre" not in cols:      # ძველი ბაზის მიგრაცია
                 self.conn.execute("ALTER TABLE items ADD COLUMN genre TEXT")
+            if "hls_url" not in cols:
+                self.conn.execute("ALTER TABLE items ADD COLUMN hls_url TEXT")
 
     def execute(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:
         with self.lock:
