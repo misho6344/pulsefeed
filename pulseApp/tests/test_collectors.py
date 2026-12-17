@@ -362,3 +362,48 @@ def test_default_reddit_sources_include_georgian_communities(monkeypatch):
     assert {"sakartvelo/hot", "sakartvelo_ge/hot", "tbilisi/hot", "batumi/hot"} <= set(DEFAULT_REDDIT_SOURCES)
     monkeypatch.setenv("REDDIT_SOURCES", "AskCaucasus/hot")
     assert set(DEFAULT_REDDIT_SOURCES) | {"AskCaucasus/hot"} == set(load_config().reddit_sources)
+
+
+def test_reddit_video_metadata_enrichment_stores_signed_streams_and_thumbnail(cfg):
+    calls = []
+
+    def handler(req):
+        calls.append((req.url.host, req.url.path, req.headers.get("authorization")))
+        if req.url.host == "arctic-shift.photon-reddit.com":
+            return httpx.Response(200, json={"data": [{
+                "id": "vid123", "title": "Reddit hosted video", "selftext": "description",
+                "author": "creator", "subreddit": "sakartvelo",
+                "created_utc": int(time.time()) - 120, "score": 42,
+                "num_comments": 8, "over_18": False,
+                "post_hint": "hosted:video", "url": "https://v.redd.it/vid123",
+            }]})
+        if req.url.host == "www.reddit.com":
+            return httpx.Response(200, json={"data": {"children": [{
+                "data": {
+                    "id": "vid123", "post_hint": "hosted:video",
+                    "thumbnail": "https://b.thumbs.redditmedia.com/poster.jpg",
+                    "secure_media": {"reddit_video": {
+                        "dash_url": "https://v.redd.it/vid123/DASHPlaylist.mpd?token=abc&amp;v=1",
+                        "hls_url": "https://v.redd.it/vid123/HLSPlaylist.m3u8?token=xyz&amp;v=1",
+                        "fallback_url": "https://v.redd.it/vid123/DASH_720.mp4?source=fallback",
+                    }},
+                }
+            }]}})
+        raise AssertionError(f"unexpected request: {req.url}")
+
+    svc = make_svc(cfg, handler, reddit_sources=("sakartvelo/hot",), reddit_poll_s=0)
+
+    async def go():
+        RATE.configure("reddit", 0)
+        col = RedditCollector(svc)
+        await col.cycle()
+        return col
+
+    col = run(go())
+    row = svc.db.one("SELECT type, thumb_url, embed_url, hls_url FROM items WHERE external_id='vid123'")
+    assert row["type"] == "video"
+    assert row["thumb_url"] == "https://b.thumbs.redditmedia.com/poster.jpg"
+    assert row["embed_url"] == "https://v.redd.it/vid123/DASHPlaylist.mpd?token=abc&v=1"
+    assert row["hls_url"] == "https://v.redd.it/vid123/HLSPlaylist.m3u8?token=xyz&v=1"
+    assert len(calls) == 2 and all(call[2] is None for call in calls)
+    assert col._err == 0 and col._ok == 1
