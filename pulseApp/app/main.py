@@ -54,7 +54,8 @@ class SecurityHeaders:
                     h["Cache-Control"] = "no-cache"
                 h.setdefault("Content-Security-Policy", CSP)
                 h.setdefault("X-Content-Type-Options", "nosniff")
-                h.setdefault("Referrer-Policy", "no-referrer")
+                # YouTube embeds require an origin Referer; never expose the full page URL cross-origin.
+                h["Referrer-Policy"] = "strict-origin-when-cross-origin" if is_static else "no-referrer"
             await send(message)
 
         await self.app(scope, receive, wrapped)
