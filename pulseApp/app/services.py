@@ -88,7 +88,7 @@ class Services:
         cut_snap = now - cfg.snapshot_retention_days * 86400
         cut_item = now - cfg.retention_days * 86400
         cut_x = now - cfg.x_max_age_days * 86400
-        expired = "(platform='x' AND first_seen_at < ?) OR (platform!='x' AND first_seen_at < ?)"
+        expired = "(platform IN ('x','civilge') AND first_seen_at < ?) OR (platform NOT IN ('x','civilge') AND first_seen_at < ?)"
         with self.db.tx() as c:
             s = c.execute("DELETE FROM snapshots WHERE taken_at < ?", (cut_snap,)).rowcount
             c.execute(f"DELETE FROM snapshots WHERE item_id IN (SELECT id FROM items WHERE {expired})", (cut_x, cut_item))
