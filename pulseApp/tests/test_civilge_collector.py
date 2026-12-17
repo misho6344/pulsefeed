@@ -13,7 +13,7 @@ def test_civilge_rss_parses_article_canonical_date_and_image():
         <media:content url="https://civil.ge/wp-content/uploads/example.jpg" medium="image"/>
       </item></channel>
     </rss>"""
-    items = parse_civilge_feed(xml, now=1797534000)
+    items = parse_civilge_feed(xml, now=1797537600)
     assert len(items) == 1
     item = items[0]
     assert item.platform == "civilge"
