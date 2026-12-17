@@ -57,13 +57,13 @@
     if (s < 86400) return Math.floor(s / 3600) + T.h + " " + T.ago;
     return Math.floor(s / 86400) + T.d + " " + T.ago;
   }
-  var PLATFORM_NAME = { youtube: "YouTube", reddit: "Reddit", instagram: "Instagram", x: "X", civilge: "Civil.ge" };
+  var PLATFORM_NAME = { youtube: "YouTube", reddit: "Reddit", instagram: "Instagram", x: "X", civilge: "X" };
 
   // ---------- მდგომარეობა -------------------------------------------
   var prefs = store("pf_prefs") || {};
   var state = {
     board: prefs.board === "day" ? "day" : "hot",
-    platforms: Array.isArray(prefs.platforms) ? prefs.platforms.filter(function (p) { return PLATFORM_NAME[p]; }) : [],
+    platforms: Array.isArray(prefs.platforms) ? prefs.platforms.map(function (p) { return p === "civilge" ? "x" : p; }).filter(function (p) { return PLATFORM_NAME[p]; }) : [],
     type: prefs.type || "", lang: prefs.lang || "", genre: prefs.genre || "",
     paused: false,
     head: [], tail: [], next: null, items: new Map(),
@@ -320,6 +320,50 @@
     }
   }
 
+  function renderXDetail(detail) {
+    var content = $("post-dialog-content");
+    content.textContent = "";
+    if (detail.thumb_url) {
+      var image = el("img", "post-detail-image");
+      image.loading = "lazy"; image.decoding = "async";
+      image.alt = detail.title || "X post";
+      image.referrerPolicy = "no-referrer";
+      image.src = detail.thumb_url;
+      content.appendChild(image);
+    }
+    var meta = el("p", "post-detail-meta");
+    meta.textContent = [detail.author || "X", detail.published_at ? ago(detail.published_at) : ""].filter(Boolean).join(" · ");
+    content.appendChild(meta);
+    var text = el("p", "post-detail-text", detail.body || detail.title || T.noArchivedText);
+    content.appendChild(text);
+    // X and Civil.ge content stays inside PulseFeed: no external source link is rendered.
+  }
+
+  function openXPost(item) {
+    var title = item.title || "X";
+    $("post-dialog-title").textContent = title;
+    $("post-dialog-content").textContent = T.loadingPost;
+    if (!postDialog.open) postDialog.showModal();
+    if (detailCache.has(item.id)) {
+      renderXDetail(detailCache.get(item.id));
+      return;
+    }
+    fetch("/api/v1/item/" + encodeURIComponent(item.id), { cache: "force-cache" })
+      .then(function (response) {
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        return response.json();
+      })
+      .then(function (detail) {
+        detailCache.set(item.id, detail);
+        if (postDialog.open && $("post-dialog-title").textContent === title) renderXDetail(detail);
+      })
+      .catch(function () {
+        if (postDialog.open && $("post-dialog-title").textContent === title) {
+          $("post-dialog-content").textContent = T.error;
+        }
+      });
+  }
+
   function openRedditPost(item) {
     $("post-dialog-title").textContent = item.title || "Reddit";
     $("post-dialog-content").textContent = T.loadingPost;
@@ -403,7 +447,7 @@
     if (it.venue) meta.appendChild(el("span", null, it.venue));
     if (it.author) {
       var ah = safeHref(it.author_url);
-      if (ah) { var a = el("a", null, it.author); a.href = ah; a.target = "_blank"; a.rel = "noopener noreferrer"; meta.appendChild(a); }
+      if (ah && it.platform !== "x") { var a = el("a", null, it.author); a.href = ah; a.target = "_blank"; a.rel = "noopener noreferrer"; meta.appendChild(a); }
       else meta.appendChild(el("span", null, it.author));
     }
     var age = el("span", "age", ago(it.published_at));
@@ -416,7 +460,17 @@
     body.appendChild(meta);
 
     var h = el("h2", "title");
-    if (href) { var l = el("a", null, it.title || href); l.href = href; l.target = "_blank"; l.rel = "noopener noreferrer"; if (it.platform === "reddit") l.addEventListener("click", function (ev) { ev.preventDefault(); openRedditPost(it); }); h.appendChild(l); }
+    if (href) {
+      var l = el("a", null, it.title || href);
+      if (it.platform === "x") {
+        l.href = "#";
+        l.addEventListener("click", function (ev) { ev.preventDefault(); openXPost(it); });
+      } else {
+        l.href = href; l.target = "_blank"; l.rel = "noopener noreferrer";
+        if (it.platform === "reddit") l.addEventListener("click", function (ev) { ev.preventDefault(); openRedditPost(it); });
+      }
+      h.appendChild(l);
+    }
     else h.textContent = it.title || "";
     body.appendChild(h);
 
@@ -434,6 +488,19 @@
       detailButton.addEventListener("click", function () { openRedditPost(it); });
       body.appendChild(detailButton);
     }
+    if (it.platform === "x") {
+      if (it.body) {
+        var preview = el("p", "post-preview");
+        var cleanPreview = String(it.body).replace(/\s+/g, " ").trim();
+        preview.textContent = cleanPreview.length > 260 ? cleanPreview.slice(0, 257) + "…" : cleanPreview;
+        body.appendChild(preview);
+      }
+      var xDetailButton = el("button", "ghost post-open", T.viewPost);
+      xDetailButton.type = "button";
+      xDetailButton.addEventListener("click", function () { openXPost(it); });
+      body.appendChild(xDetailButton);
+    }
+
     var stats = el("div", "stats");
     var refs = { rank: rank, prov: prov, stats: stats, also: null };
     body.appendChild(stats);
@@ -689,7 +756,8 @@
     if (!plat) return;
     var anyBusy = false;
     plat.platforms.forEach(function (p) {
-      if (!PLATFORM_NAME[p.platform]) return;
+      // Civil.ge is a supporting X feed, not a separate user-facing platform.
+      if (p.platform === "civilge" || !PLATFORM_NAME[p.platform]) return;
       var busy = p.last_fetch_at && plat.now - p.last_fetch_at <= 8;
       anyBusy = anyBusy || busy;
       var chip = document.querySelector('#chips .chip[data-platform="' + p.platform + '"]');
