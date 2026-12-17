@@ -264,3 +264,27 @@ def test_civilge_article_and_x_post_merge_by_canonical_url(stack):
     assert row["canonical_url"] == canonical
     snap = db.one("SELECT likes, comments FROM snapshots ORDER BY taken_at DESC LIMIT 1")
     assert snap["likes"] == 42 and snap["comments"] == 5
+
+
+def test_civilge_refresh_does_not_erase_existing_x_metrics(stack):
+    from app.models import RawItem
+
+    ing, db = stack["ingestor"], stack["db"]
+    canonical = "https://civil.ge/archives/987655"
+    x_post = RawItem(
+        platform="x", external_id="tweet987655", url="https://x.com/CivilGe/status/123457",
+        canonical_url=canonical, type="post", published_at=NOW - 700,
+        title="Civil Georgia post", body="Article link", author="CivilGe", likes=42, comments=5,
+    )
+    article = RawItem(
+        platform="civilge", external_id="987655", url=canonical, canonical_url=canonical,
+        type="photo", published_at=NOW - 600, title="Stray dog law update",
+        body="Civil Georgia article text", author="Civil Georgia",
+    )
+    ing.ingest([x_post], now=NOW)
+    ing.ingest([article], now=NOW + 60)
+    row = db.one("SELECT platform, external_id, url FROM items")
+    assert row["platform"] == "civilge"
+    assert row["external_id"] == "987655" and row["url"] == canonical
+    snap = db.one("SELECT likes, comments FROM snapshots ORDER BY taken_at DESC LIMIT 1")
+    assert snap["likes"] == 42 and snap["comments"] == 5
