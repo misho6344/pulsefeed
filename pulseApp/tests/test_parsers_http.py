@@ -95,6 +95,18 @@ def test_reddit_archive_parser():
     assert b.type == "photo" and b.is_nsfw and b.author is None
 
 
+def test_reddit_external_youtube_link_is_a_playable_video():
+    payload = {"data": [{
+        "id": "1ymt6gu", "title": "NYC Mayor Mamdani", "selftext": "",
+        "author": "ControlCAD", "subreddit": "videos", "created_utc": 1797520000,
+        "post_hint": "link", "url": "https://www.youtube.com/watch?v=WajIT2sCCTU",
+    }]}
+    items = parse_archive_posts(payload)
+    assert len(items) == 1
+    assert items[0].type == "video"
+    assert items[0].embed_url == "https://www.youtube-nocookie.com/embed/WajIT2sCCTU"
+
+
 def test_reddit_video_waits_for_signed_media_metadata():
     payload = {"data": [{
         "id": "post123", "title": "Video", "selftext": "", "author": "user",
