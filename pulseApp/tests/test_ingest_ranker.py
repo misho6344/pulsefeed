@@ -277,15 +277,15 @@ def test_civilge_refresh_does_not_erase_existing_x_metrics(stack):
         title="Civil Georgia post", body="Article link", author="CivilGe", likes=42, comments=5,
     )
     article = RawItem(
-        platform="civilge", external_id="987655", url=canonical, canonical_url=canonical,
+        platform="x", external_id="civilge:987655", url=canonical, canonical_url=canonical,
         type="photo", published_at=NOW - 600, title="Stray dog law update",
-        body="Civil Georgia article text", author="Civil Georgia",
+        body="Civil Georgia article text", author="Civil Georgia", venue="Civil.ge RSS",
     )
     ing.ingest([x_post], now=NOW)
     ing.ingest([article], now=NOW + 60)
     row = db.one("SELECT platform, external_id, url FROM items")
-    assert row["platform"] == "civilge"
-    assert row["external_id"] == "987655" and row["url"] == canonical
+    assert row["platform"] == "x"
+    assert row["external_id"] == "tweet987655" and row["url"] == "https://x.com/CivilGe/status/123457"
     snap = db.one("SELECT likes, comments FROM snapshots ORDER BY taken_at DESC LIMIT 1")
     assert snap["likes"] == 42 and snap["comments"] == 5
 
