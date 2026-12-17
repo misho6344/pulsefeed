@@ -241,21 +241,40 @@ class RedditCollector(BaseCollector):
                 # no-auth enrichment and safely degrades when media fields are absent.
                 media_items = [x for x in items if x.type in ("video", "photo")]
                 if media_items:
+                    enriched = 0
                     try:
                         media_resp = await fetch_with_policy(
                             self.svc.client,
                             f"{BASE}/api/posts/ids",
-                            params={"ids": ",".join(x.external_id for x in media_items)},
+                            params={"ids": ",".join(x.external_id for x in media_items[:10])},
                             headers=request_headers,
                             rate_key=RATE_KEY, on_attempt=self.count_request,
                             retries=0, timeout=15.0,
                         )
                         enriched = enrich_from_post_records(items, media_resp.json())
-                        if enriched:
-                            log.info("Enriched %d Reddit media items from archive ID lookup for r/%s", enriched, subreddit)
-                    except (FetchError, ValueError, TypeError) as media_exc:
-                        # Optional enrichment must never discard archived text or stop ingestion.
-                        log.info("Reddit media metadata unavailable from archive ID lookup for r/%s: %s", subreddit, media_exc)
+                    except FetchError as batch_exc:
+                        # Arctic Shift can time out on a batch; try at most three single-ID
+                        # lookups so a busy archive cannot stall the collector.
+                        if batch_exc.status == 422:
+                            for candidate in media_items[:3]:
+                                try:
+                                    single = await fetch_with_policy(
+                                        self.svc.client, f"{BASE}/api/posts/ids",
+                                        params={"ids": candidate.external_id},
+                                        headers=request_headers, rate_key=RATE_KEY,
+                                        on_attempt=self.count_request, retries=0, timeout=12.0,
+                                    )
+                                    enriched += enrich_from_post_records([candidate], single.json())
+                                except (FetchError, ValueError, TypeError):
+                                    continue
+                        else:
+                            log.info("Reddit media metadata unavailable from archive ID lookup for r/%s: %s", subreddit, batch_exc)
+                    except (ValueError, TypeError) as media_exc:
+                        log.info("Invalid archive media metadata for r/%s: %s", subreddit, media_exc)
+                    if enriched:
+                        log.info("Enriched %d Reddit media items from archive ID lookup for r/%s", enriched, subreddit)
+                    else:
+                        log.info("Archive ID lookup supplied no usable media metadata for %d items in r/%s", len(media_items), subreddit)
                 self.mark(True)
                 if items:
                     res = await asyncio.to_thread(self.svc.ingestor.ingest, items)
