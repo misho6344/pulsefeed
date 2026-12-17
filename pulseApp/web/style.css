@@ -143,3 +143,37 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px; }
 @media (prefers-reduced-motion: reduce) {
   .card.fresh, .live[data-state="on"] .dot { animation: none; }
 }
+
+
+/* --- Reddit-ის შიდა პოსტის ფანჯარა ------------------------------- */
+.post-dialog {
+  width: min(720px, calc(100vw - 24px));
+  max-width: 720px;
+  max-height: min(82vh, 760px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 18px 60px rgba(0,0,0,.45);
+}
+.post-dialog::backdrop { background: rgba(0,0,0,.68); }
+.post-dialog-head {
+  position: sticky; top: 0; z-index: 1;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  padding: 16px; background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.post-dialog-head h2 { margin: 0; font-size: 18px; line-height: 1.35; overflow-wrap: anywhere; }
+.post-dialog-head button { flex: 0 0 auto; }
+.post-dialog-content { padding: 16px; overflow-wrap: anywhere; }
+.post-detail-text { margin: 0 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+.post-detail-image, .post-detail-video { display: block; width: 100%; max-height: 65vh; object-fit: contain; border: 0; border-radius: 10px; background: var(--surface-2); margin: 0 0 16px; }
+.post-detail-video { aspect-ratio: 16 / 9; }
+.post-detail-play { margin: 0 0 16px; }
+.post-detail-source { display: inline-flex; color: var(--accent); font-weight: 600; text-decoration: none; }
+.post-detail-source:hover { text-decoration: underline; }
+.post-open { align-self: flex-start; }
+@media (max-width: 640px) {
+  .post-dialog { width: calc(100vw - 16px); max-height: 88vh; }
+  .post-dialog-head, .post-dialog-content { padding: 12px; }
+}
