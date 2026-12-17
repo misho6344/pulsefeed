@@ -124,6 +124,38 @@ def test_reddit_link_post_uses_archived_preview_thumbnail():
     assert items[0].thumb_url == "https://b.thumbs.redditmedia.com/science-preview.jpg"
 
 
+def test_reddit_external_publisher_preview_thumbnail_is_accepted():
+    items = parse_archive_posts({"data": [{
+        "id": "gaming123", "title": "Tabletop Simulator update", "selftext": "",
+        "author": "writer", "subreddit": "gaming", "created_utc": 1781604000,
+        "post_hint": "link", "url": "https://www.wargamer.com/tabletop-simulator/new-build",
+    }]})
+    assert len(items) == 1 and items[0].type == "post"
+    count = enrich_from_post_records(items, {"data": [{
+        "id": "gaming123", "post_hint": "link",
+        "thumbnail": "https://www.wargamer.com/wp-content/sites/wargamer/2026/12/tabletop-simulator-550x309.jpg",
+    }]})
+    assert count == 1
+    assert items[0].thumb_url == "https://www.wargamer.com/wp-content/sites/wargamer/2026/12/tabletop-simulator-550x309.jpg"
+
+
+@pytest.mark.parametrize("url", [
+    "http://www.wargamer.com/image.jpg",
+    "https://127.0.0.1/image.jpg",
+    "https://localhost/image.jpg",
+    "https://user:pass@cdn.example.com/image.jpg",
+    "javascript:alert(1)",
+])
+def test_reddit_preview_thumbnail_rejects_unsafe_urls(url):
+    items = parse_archive_posts({"data": [{
+        "id": "unsafe123", "title": "External link", "selftext": "",
+        "author": "writer", "subreddit": "gaming", "created_utc": 1781604000,
+        "post_hint": "link", "url": "https://example.com/article",
+    }]})
+    enrich_from_post_records(items, {"data": [{"id": "unsafe123", "thumbnail": url}]})
+    assert items[0].thumb_url is None
+
+
 def test_reddit_video_waits_for_signed_media_metadata():
     payload = {"data": [{
         "id": "post123", "title": "Video", "selftext": "", "author": "user",
