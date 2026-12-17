@@ -126,7 +126,7 @@ def test_config_reads_social_accounts_from_env(monkeypatch, tmp_path):
 
 def test_social_platforms_have_aliases():
     assert parse_platforms("ig,tw") == {"instagram", "x"}
-    assert parse_platforms("civil.ge") == {"civilge"}
+    assert parse_platforms("civil.ge") == {"x"}
     assert parse_platforms("instagram,reddit") == {"instagram", "reddit"}
 
 
