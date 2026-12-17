@@ -10,12 +10,15 @@ from datetime import datetime, timedelta, timezone
 
 from ..http import RATE, FetchError, fetch_with_policy
 from ..genres import genre_for_youtube
-from ..models import RawItem
+from ..models import RawItem, guess_lang
 from .base import BaseCollector
 
 log = logging.getLogger("pulsefeed.youtube")
 
 API = "https://www.googleapis.com/youtube/v3/videos"
+SEARCH_API = "https://www.googleapis.com/youtube/v3/search"
+GEORGIA_SEARCH_QUERY = "საქართველო|ქართული|თბილისი|ბათუმი|Georgian"
+SEARCH_DAILY_LIMIT = 80  # search.list-ის ცალკე დღიური ლიმიტიდან 20-ს ვიტოვებთ რეზერვად
 RATE_KEY = "youtube"
 
 
@@ -56,6 +59,18 @@ class Quota:
     def exhaust(self, now: float | None = None) -> None:
         self._load(_pt_date(now))
         self.db.set_meta("yt_quota_used", str(self.budget))
+
+    def spend_search(self, now: float | None = None) -> bool:
+        """search.list-ს YouTube-ის ცალკე 100-ზარიან დღიურ ლიმიტში ვაკონტროლებთ."""
+        today = _pt_date(now)
+        if self.db.get_meta("yt_search_quota_date") != today:
+            self.db.set_meta("yt_search_quota_date", today)
+            self.db.set_meta("yt_search_quota_used", "0")
+        used = int(self.db.get_meta("yt_search_quota_used", "0") or 0)
+        if used >= SEARCH_DAILY_LIMIT:
+            return False
+        self.db.set_meta("yt_search_quota_used", str(used + 1))
+        return True
 
 
 def _int(v) -> int | None:
@@ -119,6 +134,7 @@ class YouTubeCollector(BaseCollector):
         self._next_discover = 0.0
         self._next_refresh = time.time() + 45      # პირველი discovery ჯერ ივსება
         self._next_category = time.time() + 20
+        self._next_georgia_search = time.time() + 15
         self._unsupported: dict[tuple[str, str], float] = {}   # (კატეგორია, რეგიონი) → სანამ არ ვცდით ხელახლა
         RATE.configure(RATE_KEY, 0.25)
 
@@ -166,6 +182,52 @@ class YouTubeCollector(BaseCollector):
         res = await asyncio.to_thread(self.svc.ingestor.ingest, items)
         self.status.items_total += res.new
 
+    async def _search_georgia(self) -> int:
+        """Discover popular recent videos relevant to Georgia, then hydrate public stats."""
+        if not self.quota.spend_search():
+            self.status.note = "ქართული ძიების დღიური ლიმიტი ამოწურულია"
+            return 0
+        params = {
+            "part": "snippet", "type": "video", "q": GEORGIA_SEARCH_QUERY,
+            "regionCode": "GE", "relevanceLanguage": "ka", "order": "viewCount",
+            "publishedAfter": datetime.fromtimestamp(time.time() - 14 * 86400, timezone.utc).isoformat().replace("+00:00", "Z"),
+            "maxResults": 50, "safeSearch": "moderate", "key": self.svc.cfg.yt_api_key,
+        }
+        try:
+            resp = await fetch_with_policy(
+                self.svc.client, SEARCH_API, params=params, rate_key=RATE_KEY,
+                on_attempt=self.count_request, retries=1,
+            )
+            payload = resp.json()
+            ids = list(dict.fromkeys(
+                row.get("id", {}).get("videoId") for row in payload.get("items", [])
+                if isinstance(row, dict) and isinstance(row.get("id"), dict)
+                and isinstance(row.get("id", {}).get("videoId"), str)
+            ))
+            ids = [video_id for video_id in ids if video_id]
+            if not ids:
+                self.mark(True)
+                return 0
+            # videos.list supplies public views, likes and comments (1 quota unit per <=50 IDs).
+            items = await self._call({"id": ",".join(ids[:50])})
+            if items is None:
+                return 0
+            for item in items:
+                item.lang = item.lang or guess_lang(f"{item.title or ''} {item.body or ''}")
+                item.venue = "საქართველო · YouTube ძიება"
+            await self._ingest(items)
+            self.mark(True)
+            log.info("youtube: Georgia search discovered %d videos", len(items))
+            return len(items)
+        except FetchError as exc:
+            self.mark(False, str(exc))
+            log.warning("youtube: Georgia search failed: %s", exc)
+            return 0
+        except (ValueError, TypeError) as exc:
+            self.mark(False, f"bad Georgia search response: {exc}")
+            log.warning("youtube: invalid Georgia search response: %s", exc)
+            return 0
+
     def _discovery_allowed(self) -> bool:
         """ბიუჯეტის 80%-ის მერე ახალ ვიდეოებს აღარ ვეძებთ — დარჩენილი განახლებას (refresh) ეყოფა."""
         return self.quota.used() < 0.8 * self.quota.budget
@@ -202,6 +264,10 @@ class YouTubeCollector(BaseCollector):
                     self.mark(True)
                     total += len(items)
                     await self._ingest(items)
+        if now >= self._next_georgia_search:
+            self._next_georgia_search = now + self.svc.cfg.yt_georgia_search_s
+            if self._discovery_allowed():
+                total += await self._search_georgia()
         if now >= self._next_refresh:
             self._next_refresh = now + self.svc.cfg.yt_refresh_s
             ids = await asyncio.to_thread(self._tracked_ids)
