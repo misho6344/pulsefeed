@@ -245,7 +245,19 @@
     if (detail.type === "video" && (detail.embed_url || detail.hls_url)) {
       var play = el("button", "ghost post-detail-play", T.play);
       play.type = "button";
-      if ((detail.embed_url && detail.embed_url.indexOf("https://v.redd.it/") === 0 && detail.embed_url.indexOf("/DASHPlaylist.mpd") > 0) || (detail.hls_url && detail.hls_url.indexOf("https://v.redd.it/") === 0 && detail.hls_url.indexOf("/HLSPlaylist.m3u8") > 0)) {
+      if (detail.embed_url && /^https:\/\/www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]{11}$/.test(detail.embed_url)) {
+        play.addEventListener("click", function () {
+          var frame = el("iframe", "post-detail-video");
+          frame.loading = "lazy";
+          stopActiveMedia();
+          frame.src = detail.embed_url + "?autoplay=1&rel=0";
+          frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+          frame.referrerPolicy = "strict-origin-when-cross-origin";
+          frame.title = detail.title || "YouTube video";
+          play.replaceWith(frame);
+          activeMediaStop = function () { frame.src = "about:blank"; frame.remove(); };
+        }, { once: true });
+      } else if ((detail.embed_url && detail.embed_url.indexOf("https://v.redd.it/") === 0 && detail.embed_url.indexOf("/DASHPlaylist.mpd") > 0) || (detail.hls_url && detail.hls_url.indexOf("https://v.redd.it/") === 0 && detail.hls_url.indexOf("/HLSPlaylist.m3u8") > 0)) {
         play.addEventListener("click", function () {
           playRedditDash(content, detail.embed_url, detail.hls_url, detail.title, play);
         }, { once: true });
@@ -320,7 +332,8 @@
     var embed = it.embed_url;
     var redditDash = it.platform === "reddit" && typeof embed === "string" && /^https:\/\/v\.redd\.it\/[A-Za-z0-9_-]+\/DASHPlaylist\.mpd(?:\?.*)?$/.test(embed);
     var redditHls = it.platform === "reddit" && typeof it.hls_url === "string" && /^https:\/\/v\.redd\.it\/[A-Za-z0-9_-]+\/HLSPlaylist\.m3u8(?:\?.*)?$/.test(it.hls_url);
-    var safeEmbed = (it.platform === "youtube" && typeof embed === "string" && embed.indexOf("https://www.youtube-nocookie.com/embed/") === 0) || (it.platform === "reddit" && ((typeof embed === "string" && embed.indexOf("https://www.redditmedia.com/") === 0) || redditDash || redditHls));
+    var youtubeEmbed = typeof embed === "string" && /^https:\/\/www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]{11}$/.test(embed);
+    var safeEmbed = (it.platform === "youtube" && youtubeEmbed) || (it.platform === "reddit" && (youtubeEmbed || (typeof embed === "string" && embed.indexOf("https://www.redditmedia.com/") === 0) || redditDash || redditHls));
     if (safeEmbed) {
       var play = el("button", "play");
       play.type = "button"; play.setAttribute("aria-label", T.play);
