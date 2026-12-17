@@ -226,3 +226,14 @@ def test_cold_start_pads_both_boards_with_single_snapshot_items(stack):
         assert lst[0]["id"] == ready and not lst[0]["provisional"]          # რეალური რეიტინგი ყოველთვის პირველია
         assert {e["id"] for e in lst[1:]} == set(young) and all(e["provisional"] for e in lst[1:])
     assert boards.provisional is True
+
+
+def test_ingest_persists_hls_url_and_ranker_exposes_it(stack):
+    ing, db, rk = stack["ingestor"], stack["db"], stack["ranker"]
+    hls = "https://v.redd.it/abc123/HLSPlaylist.m3u8?token=valid"
+    ing.ingest([raw("reddit-hls", platform="reddit", hls_url=hls)], now=NOW)
+    row = db.one("SELECT hls_url FROM items WHERE external_id='reddit-hls'")
+    assert row["hls_url"] == hls
+    item_id = db.one("SELECT id FROM items WHERE external_id='reddit-hls'")["id"]
+    loaded = rk._load_items({item_id})
+    assert loaded[item_id]["hls_url"] == hls
