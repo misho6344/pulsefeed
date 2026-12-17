@@ -95,22 +95,34 @@ class Ingestor:
         row = conn.execute(
             "SELECT id FROM items WHERE platform=? AND external_id=?", (it.platform, it.external_id)
         ).fetchone()
+        # X post and Civil.ge article become one feed item when their canonical article URL matches.
+        if row is None and it.canonical_url:
+            row = conn.execute(
+                "SELECT id FROM items WHERE canonical_url=? ORDER BY CASE platform WHEN 'civilge' THEN 0 ELSE 1 END LIMIT 1",
+                (safe_url(it.canonical_url),),
+            ).fetchone()
         if row:
             item_id = row["id"]
             conn.execute(
-                "UPDATE items SET title=COALESCE(?,title), type=?, thumb_url=COALESCE(?,thumb_url), embed_url=COALESCE(?,embed_url), hls_url=COALESCE(?,hls_url), is_nsfw=?, genre=COALESCE(?,genre), lang=COALESCE(?,lang), venue=COALESCE(?,venue) WHERE id=?",
-                (title, itype, safe_url(it.thumb_url), safe_url(it.embed_url), safe_url(it.hls_url), int(it.is_nsfw), genre, lang, _clip(it.venue, 100), item_id),
+                "UPDATE items SET title=CASE WHEN ?='civilge' THEN COALESCE(?,title) ELSE title END, "
+                "body=CASE WHEN ?='civilge' THEN COALESCE(?,body) ELSE body END, "
+                "canonical_url=COALESCE(?,canonical_url), type=CASE WHEN ?='civilge' THEN ? ELSE type END, "
+                "thumb_url=COALESCE(?,thumb_url), embed_url=COALESCE(?,embed_url), hls_url=COALESCE(?,hls_url), "
+                "is_nsfw=?, genre=COALESCE(?,genre), lang=COALESCE(?,lang), venue=COALESCE(?,venue) WHERE id=?",
+                (it.platform, title, it.platform, body, safe_url(it.canonical_url), it.platform, itype,
+                 safe_url(it.thumb_url), safe_url(it.embed_url), safe_url(it.hls_url), int(it.is_nsfw),
+                 genre, lang, _clip(it.venue, 100), item_id),
             )
             res.updated += 1
         else:
             h = simhash(f"{title or ''} {body or ''}")
             dup_of = self.index.find(h) if h is not None else None
             cur = conn.execute(
-                "INSERT INTO items (platform, external_id, url, author, author_url, venue, type, title, body, lang, genre,"
+                "INSERT INTO items (platform, external_id, url, canonical_url, author, author_url, venue, type, title, body, lang, genre,"
                 " thumb_url, embed_url, hls_url, published_at, first_seen_at, content_hash, dup_of, is_nsfw)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
-                    it.platform, it.external_id, url, author, safe_url(it.author_url), _clip(it.venue, 100),
+                    it.platform, it.external_id, url, safe_url(it.canonical_url), author, safe_url(it.author_url), _clip(it.venue, 100),
                     itype, title, body, lang, genre or "other", safe_url(it.thumb_url), safe_url(it.embed_url), safe_url(it.hls_url), published, now,
                     to_signed64(h) if h is not None else None, dup_of, int(it.is_nsfw),
                 ),
