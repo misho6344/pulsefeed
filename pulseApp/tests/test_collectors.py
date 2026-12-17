@@ -322,8 +322,9 @@ def test_default_youtube_category_regions_include_georgia():
 
 
 
-def test_default_reddit_sources_include_georgian_communities(cfg):
+def test_default_reddit_sources_include_georgian_communities(monkeypatch):
     from app.config import DEFAULT_REDDIT_SOURCES, load_config
 
     assert {"sakartvelo/hot", "sakartvelo_ge/hot", "tbilisi/hot", "batumi/hot"} <= set(DEFAULT_REDDIT_SOURCES)
-    assert set(DEFAULT_REDDIT_SOURCES) <= set(load_config(REDDIT_SOURCES="AskCaucasus/hot").reddit_sources)
+    monkeypatch.setenv("REDDIT_SOURCES", "AskCaucasus/hot")
+    assert set(DEFAULT_REDDIT_SOURCES) | {"AskCaucasus/hot"} == set(load_config().reddit_sources)
