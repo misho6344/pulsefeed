@@ -127,23 +127,66 @@
     return dashScriptPromise;
   }
 
+  function loadHlsPlayer() {
+    if (window.Hls) return Promise.resolve(window.Hls);
+    if (!window.__pulseHlsPromise) {
+      window.__pulseHlsPromise = new Promise(function (resolve, reject) {
+        var script = document.createElement("script");
+        script.src = "https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js";
+        script.async = true;
+        script.onload = function () {
+          if (window.Hls) resolve(window.Hls);
+          else reject(new Error("HLS player unavailable"));
+        };
+        script.onerror = function () { reject(new Error("HLS player could not load")); };
+        document.head.appendChild(script);
+      });
+    }
+    return window.__pulseHlsPromise;
+  }
+
   function playRedditDash(container, mpdUrl, title, trigger) {
-    if (!/^https:\/\/v\.redd\.it\/[A-Za-z0-9_-]+\/DASHPlaylist\.mpd(?:\?.*)?$/.test(mpdUrl || "")) {
-      trigger.textContent = T.error;
+    var match = /^https:\/\/v\.redd\.it\/([A-Za-z0-9_-]+)\/DASHPlaylist\.mpd(?:\?.*)?$/.exec(mpdUrl || "");
+    if (!match) {
+      trigger.textContent = T.videoUnavailable;
       return;
     }
     stopActiveMedia();
     var playToken = mediaPlayToken;
+    var videoId = match[1];
     var originalNodes = container.classList && container.classList.contains("media")
       ? Array.prototype.map.call(container.childNodes, function (node) { return node.cloneNode(true); }) : null;
     trigger.disabled = true;
     trigger.textContent = T.loading;
-    loadDashPlayer().then(function (dashjs) {
-      if (playToken !== mediaPlayToken) return;
-      var video = el("video", "post-detail-video");
+    var player = null;
+    var hls = null;
+    var failed = false;
+    var video = null;
+
+    function showFailure() {
+      if (failed || playToken !== mediaPlayToken) return;
+      failed = true;
+      var note = el("div", "video-error", T.videoUnavailable);
+      if (video && video.parentNode) video.parentNode.replaceChild(note, video);
+      trigger.disabled = false;
+      trigger.textContent = T.videoUnavailable;
+      activeMediaStop = function () {
+        if (player) { try { player.reset(); } catch (e) {} }
+        if (hls) { try { hls.destroy(); } catch (e) {} }
+        if (note.parentNode) note.remove();
+        if (originalNodes && container.isConnected) {
+          container.textContent = "";
+          originalNodes.forEach(function (node) { container.appendChild(node); });
+        }
+      };
+    }
+
+    function attachVideo() {
+      if (playToken !== mediaPlayToken) return null;
+      video = el("video", "post-detail-video");
       video.controls = true;
       video.playsInline = true;
-      video.preload = "none";
+      video.preload = "metadata";
       video.setAttribute("aria-label", title || "Reddit video");
       if (container.classList && container.classList.contains("media")) {
         container.textContent = "";
@@ -151,24 +194,52 @@
       } else {
         trigger.replaceWith(video);
       }
-      var player = dashjs.MediaPlayer().create();
       activeMediaStop = function () {
-        try { player.reset(); } catch (e) { /* ignore */ }
-        if (video.parentNode) video.remove();
+        if (player) { try { player.reset(); } catch (e) {} }
+        if (hls) { try { hls.destroy(); } catch (e) {} }
+        if (video && video.parentNode) video.remove();
         if (originalNodes && container.isConnected) {
           container.textContent = "";
           originalNodes.forEach(function (node) { container.appendChild(node); });
         }
       };
-      video.addEventListener("error", function () {
-        var note = el("p", "post-detail-text", T.videoUnavailable);
-        if (video.parentNode) video.parentNode.replaceChild(note, video);
-        stopActiveMedia();
-      }, { once: true });
-      player.initialize(video, mpdUrl, true);
+      video.addEventListener("error", function () { startHlsFallback(); }, { once: true });
+      return video;
+    }
+
+    function startHlsFallback() {
+      if (failed || playToken !== mediaPlayToken || (hls && hls.media === video)) return;
+      if (player) { try { player.reset(); } catch (e) {} player = null; }
+      loadHlsPlayer().then(function (Hls) {
+        if (playToken !== mediaPlayToken || failed) return;
+        var hlsUrl = "https://v.redd.it/" + videoId + "/HLSPlaylist.m3u8";
+        if (Hls.isSupported()) {
+          hls = new Hls({ enableWorker: true, lowLatencyMode: false });
+          hls.on(Hls.Events.ERROR, function (_event, data) {
+            if (data && data.fatal) showFailure();
+          });
+          hls.loadSource(hlsUrl);
+          hls.attachMedia(video);
+        } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+          video.src = hlsUrl;
+          video.load();
+        } else {
+          showFailure();
+        }
+      }).catch(showFailure);
+    }
+
+    loadDashPlayer().then(function (dashjs) {
+      if (playToken !== mediaPlayToken) return;
+      var target = attachVideo();
+      if (!target) return;
+      player = dashjs.MediaPlayer().create();
+      player.on(dashjs.MediaPlayer.events.ERROR, function () { startHlsFallback(); });
+      player.initialize(target, mpdUrl, true);
     }).catch(function () {
-      trigger.disabled = false;
-      trigger.textContent = T.videoUnavailable;
+      if (playToken !== mediaPlayToken) return;
+      var target = attachVideo();
+      if (target) startHlsFallback();
     });
   }
 
