@@ -78,6 +78,7 @@ def test_item_endpoint(client):
     some = client.get("/api/v1/feed").json()["items"][0]
     d = client.get(f"/api/v1/item/{some['id']}").json()
     assert d["id"] == some["id"] and len(d["snapshots"]) == 4 and d["title"] == some["title"]
+    assert "body" in d
     assert client.get("/api/v1/item/999999").status_code == 404
     assert client.get("/api/v1/item/abc").status_code == 422
 
