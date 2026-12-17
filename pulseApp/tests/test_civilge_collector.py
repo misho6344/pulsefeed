@@ -16,7 +16,7 @@ def test_civilge_rss_parses_article_canonical_date_and_image():
     items = parse_civilge_feed(xml, now=1797537600)
     assert len(items) == 1
     item = items[0]
-    assert item.platform == "civilge"
-    assert item.external_id == "987654"
+    assert item.platform == "x"
+    assert item.external_id == "civilge:987654"
     assert item.canonical_url == "https://civil.ge/archives/987654"
     assert item.thumb_url == "https://civil.ge/wp-content/uploads/example.jpg"
