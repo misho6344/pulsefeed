@@ -3,7 +3,7 @@
 (function () {
   var I18N = {
     ka: {
-      allGenres: "ყველა ჟანრი", g_news: "ახალი ამბები", g_sports: "სპორტი", g_music: "მუსიკა", g_gaming: "გეიმინგი", g_entertainment: "გასართობი", g_comedy: "იუმორი", g_tech: "ტექნოლოგიები", g_science: "მეცნიერება", g_education: "განათლება", g_lifestyle: "ცხოვრების სტილი", g_animals: "ცხოველები", g_other: "სხვა",
+      allGenres: "ყველა ჟანრი", noLang: "ენის გარეშე", g_news: "ახალი ამბები", g_sports: "სპორტი", g_music: "მუსიკა", g_gaming: "გეიმინგი", g_entertainment: "გასართობი", g_comedy: "იუმორი", g_tech: "ტექნოლოგიები", g_science: "მეცნიერება", g_education: "განათლება", g_lifestyle: "ცხოვრების სტილი", g_animals: "ცხოველები", g_other: "სხვა",
       skip: "გადასვლა კონტენტზე", theme: "თემა", hot: "ცხელი", day: "დღის ტოპი", pause: "პაუზა", resume: "გაგრძელება",
       allTypes: "ყველა ტიპი", video: "ვიდეო", photo: "ფოტო", post: "პოსტი", text: "ტექსტი", allLangs: "ყველა ენა",
       footer: "კონტენტი ეკუთვნის შესაბამის ავტორებს. ტრეკინგი, cookie და ანალიტიკა არ გამოიყენება.",
@@ -14,7 +14,7 @@
       play: "ვიდეოს ჩართვა", justNow: "ახლა", m: "წთ", h: "სთ", d: "დღე", ago: "წინ", error: "კავშირის შეცდომა",
     },
     en: {
-      allGenres: "All genres", g_news: "News", g_sports: "Sports", g_music: "Music", g_gaming: "Gaming", g_entertainment: "Entertainment", g_comedy: "Comedy", g_tech: "Tech", g_science: "Science", g_education: "Education", g_lifestyle: "Lifestyle", g_animals: "Animals", g_other: "Other",
+      allGenres: "All genres", noLang: "No language", g_news: "News", g_sports: "Sports", g_music: "Music", g_gaming: "Gaming", g_entertainment: "Entertainment", g_comedy: "Comedy", g_tech: "Tech", g_science: "Science", g_education: "Education", g_lifestyle: "Lifestyle", g_animals: "Animals", g_other: "Other",
       skip: "Skip to content", theme: "Theme", hot: "Hot", day: "Top of the day", pause: "Pause", resume: "Resume",
       allTypes: "All types", video: "Video", photo: "Photo", post: "Post", text: "Text", allLangs: "All languages",
       footer: "Content belongs to its respective authors. No tracking, cookies or analytics.",
@@ -233,35 +233,8 @@
     });
   }
 
-  var langNames = null;
-  try { langNames = new Intl.DisplayNames([lang], { type: "language" }); } catch (e) { /* ძველი ბრაუზერი */ }
-  var KA_LANGS = { en: "ინგლისური", ka: "ქართული", ru: "რუსული", de: "გერმანული", pt: "პორტუგალიური", hi: "ჰინდი", es: "ესპანური",
-    fr: "ფრანგული", tr: "თურქული", ar: "არაბული", it: "იტალიური", ja: "იაპონური", ko: "კორეული", zh: "ჩინური", uk: "უკრაინული",
-    pl: "პოლონური", id: "ინდონეზიური", th: "ტაილანდური", vi: "ვიეტნამური", nl: "ჰოლანდიური" };
-  function langLabel(code) {
-    var out = null;
-    try { out = langNames && langNames.of(code); } catch (e) { out = null; }
-    if (out && out !== code) return out;                       // ბრაუზერმა თარგმნა
-    return (lang === "ka" && KA_LANGS[code]) || code;           // სარეზერვო ლექსიკონი
-  }
-  // ენების სია მონაცემებიდან მოდის (ქართული, ინგლისური, პორტუგალიური, ჰინდი...), არა ხელით ჩაწერილი სამი ვარიანტიდან
-  function rebuildLangs(counts) {
-    var sel = $("lang"), cur = state.lang;
-    var codes = Object.keys(counts);
-    if (cur && codes.indexOf(cur) < 0) codes.push(cur);
-    codes.sort(function (a, b) { return (counts[b] || 0) - (counts[a] || 0); });
-    var sig = codes.join(",");
-    if (sel.dataset.sig === sig) return;
-    sel.dataset.sig = sig;
-    sel.textContent = "";
-    var all = el("option", null, T.allLangs); all.value = ""; all.dataset.base = T.allLangs; sel.appendChild(all);
-    codes.forEach(function (c) { var o = el("option", null, langLabel(c)); o.value = c; o.dataset.base = langLabel(c); sel.appendChild(o); });
-    sel.value = cur;
-  }
-
   function applyFacets(f) {
     if (!f) return;
-    rebuildLangs(f.lang || {});
     [["type", "type"], ["genre", "genre"], ["lang", "lang"]].forEach(function (pair) {
       var sel = $(pair[0]), counts = f[pair[1]] || {};
       Array.prototype.forEach.call(sel.options, function (o) {

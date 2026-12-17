@@ -50,7 +50,7 @@ class Hub:
                 continue
             if itype and e["type"] != itype:
                 continue
-            if lang and (e["lang"] or "") != lang:
+            if lang and (e["lang"] or "none") != lang:
                 continue
             if genre and e.get("genre") != genre:
                 continue
@@ -65,10 +65,10 @@ class Hub:
             checks = {
                 "platform": platforms is None or e["platform"] in platforms,
                 "type": not itype or e["type"] == itype,
-                "lang": not lang or (e["lang"] or "") == lang,
+                "lang": not lang or (e["lang"] or "none") == lang,
                 "genre": not genre or e.get("genre") == genre,
             }
-            values = {"platform": e["platform"], "type": e["type"], "lang": e["lang"], "genre": e.get("genre") or "other"}
+            values = {"platform": e["platform"], "type": e["type"], "lang": e["lang"] or "none", "genre": e.get("genre") or "other"}
             for dim in out:
                 if values[dim] and all(ok for d, ok in checks.items() if d != dim):
                     out[dim][values[dim]] = out[dim].get(values[dim], 0) + 1

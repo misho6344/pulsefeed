@@ -146,3 +146,19 @@ def test_facets_count_options_given_other_filters(client):
     assert "video" not in f["type"] and f["platform"] == {"youtube": 5, "reddit": 5}
     assert client.get("/api/v1/feed?lang=ka").json()["facets"]["lang"]["ka"] == 1
     assert client.get("/api/v1/feed?lang=ka").json()["facets"]["lang"].get("en", 0) == 4   # სხვა ენა ჯერ კიდევ ჩანს არჩევისთვის
+
+
+def test_language_none_option_selects_items_without_language(client):
+    svc = client.app.state.svc
+    entries = svc.hub.entries["hot"]
+    before = {e["id"] for e in entries if not e["lang"]}              # YouTube-ის ტესტური ელემენტებს ენა არ აქვთ
+    assert len(before) == 5
+    extra = [e for e in entries if e["lang"]][:2]
+    for e in extra:
+        e["lang"] = None
+    expected = before | {e["id"] for e in extra}
+    d = client.get("/api/v1/feed?lang=none").json()
+    assert {e["id"] for e in d["items"]} == expected
+    assert d["facets"]["lang"]["none"] == len(expected) == 7
+    langs = {e["lang"] for e in client.get("/api/v1/feed?lang=en").json()["items"]}
+    assert langs == {"en"}
