@@ -17,7 +17,7 @@ log = logging.getLogger("pulsefeed.reddit")
 BASE = "https://arctic-shift.photon-reddit.com"
 RATE_KEY = "reddit"
 MIN_INTERVAL_S = 1.0
-LOOKBACK_S = 7 * 86400
+LOOKBACK_S = 3 * 86400
 FIELDS = "id,title,selftext,score,created_utc,author,num_comments,subreddit,over_18,post_hint,url"
 
 
@@ -113,7 +113,7 @@ class RedditCollector(BaseCollector):
             # ამიტომ hot/rising-ის ნაცვლად ვიღებთ უახლეს საჯაროდ არქივირებულ პოსტებს.
             subreddit = src["external_id"].split("/", 1)[0].strip()
             params = {
-                "limit": 50,
+                "limit": 25,
                 "sort": "desc",
                 "after": now - LOOKBACK_S,
                 "fields": FIELDS,
@@ -121,12 +121,27 @@ class RedditCollector(BaseCollector):
             if subreddit.lower() not in ("all", "popular"):
                 params["subreddit"] = subreddit
             try:
-                resp = await fetch_with_policy(
-                    self.svc.client, f"{BASE}/api/posts/search",
-                    params=params,
-                    headers={"User-Agent": self.svc.cfg.reddit_user_agent, "Accept": "application/json"},
-                    rate_key=RATE_KEY, on_attempt=self.count_request, retries=1,
-                )
+                request_headers = {"User-Agent": self.svc.cfg.reddit_user_agent, "Accept": "application/json"}
+                try:
+                    resp = await fetch_with_policy(
+                        self.svc.client, f"{BASE}/api/posts/search",
+                        params=params, headers=request_headers,
+                        rate_key=RATE_KEY, on_attempt=self.count_request, retries=1,
+                        timeout=25.0,
+                    )
+                except FetchError as exc:
+                    # Arctic Shift sometimes returns 422 when its search query times out.
+                    # Retry once with a smaller result set and narrower date window.
+                    if exc.status != 422:
+                        raise
+                    fallback_params = {**params, "limit": 10, "after": now - 86400}
+                    log.warning("Arctic Shift query timed out for r/%s; retrying with limit=10 and 24h window", subreddit)
+                    resp = await fetch_with_policy(
+                        self.svc.client, f"{BASE}/api/posts/search",
+                        params=fallback_params, headers=request_headers,
+                        rate_key=RATE_KEY, on_attempt=self.count_request, retries=1,
+                        timeout=25.0,
+                    )
                 payload = resp.json()
                 if not isinstance(payload, dict) or payload.get("error"):
                     raise ValueError(f"Arctic Shift API error: {payload.get('error') if isinstance(payload, dict) else 'invalid response'}")
