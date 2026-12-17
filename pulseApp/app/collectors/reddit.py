@@ -336,10 +336,12 @@ class RedditCollector(BaseCollector):
             # Source ფორმატი რჩება subreddit/sort; Arctic Shift-ში sort არის created_utc,
             # ამიტომ hot/rising-ის ნაცვლად ვიღებთ უახლეს საჯაროდ არქივირებულ პოსტებს.
             subreddit = src["external_id"].split("/", 1)[0].strip()
+            is_georgia_source = subreddit.lower() in {"sakartvelo", "sakartvelo_ge", "tbilisi", "batumi"}
             params = {
-                "limit": 25,
+                # ქართულ წყაროებში უფრო ღრმა ფანჯარა გვჭირდება, რომ მხოლოდ ბოლო პოსტები არ გამოჩნდეს.
+                "limit": 50 if is_georgia_source else 25,
                 "sort": "desc",
-                "after": now - LOOKBACK_S,
+                "after": now - (7 * 86400 if is_georgia_source else LOOKBACK_S),
                 "fields": FIELDS,
             }
             if subreddit.lower() not in ("all", "popular"):
@@ -358,7 +360,11 @@ class RedditCollector(BaseCollector):
                     # Retry once with a smaller result set and narrower date window.
                     if exc.status != 422:
                         raise
-                    fallback_params = {**params, "limit": 10, "after": now - 86400}
+                    fallback_params = {
+                        **params,
+                        "limit": 25 if is_georgia_source else 10,
+                        "after": now - (3 * 86400 if is_georgia_source else 86400),
+                    }
                     log.warning("Arctic Shift query timed out for r/%s; retrying with limit=10 and 24h window", subreddit)
                     resp = await fetch_with_policy(
                         self.svc.client, f"{BASE}/api/posts/search",
