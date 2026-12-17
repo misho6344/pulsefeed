@@ -113,7 +113,7 @@ def parse_civilge_feed(xml: str, now: int | None = None) -> list[RawItem]:
         if not thumb:
             thumb = next((safe_url(v) for v in image_parser.images if safe_url(v)), None)
         out.append(RawItem(
-            platform="civilge", external_id=key, url=canonical, canonical_url=canonical,
+            platform="x", external_id=f"civilge:{key}", url=canonical, canonical_url=canonical,
             type="photo" if thumb else "post", published_at=published,
             title=title[:500] or body[:120], body=body or None,
             author="Civil Georgia", author_url="https://civil.ge/",
