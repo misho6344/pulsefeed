@@ -127,10 +127,13 @@ async def fetch_posts(client, handle: str, blocked: tuple[str, ...] = (),
                 raise ValueError("source returned HTML, not RSS")
             if "<rss" not in response.text[:4096].lower():
                 raise ValueError("not an RSS document")
-            items = parse_rss_items(response.text, handle, blocked, max_age_days, now)
-            newest = _newest(items)
+            # Parse the maximum supported window first so stale mirrors remain diagnosable.
+            all_items = parse_rss_items(response.text, handle, blocked, 90, now)
+            newest = _newest(all_items)
+            cutoff = now - timedelta(days=max(1, min(90, int(max_age_days))))
+            items = [item for item in all_items if item.published_at >= int(cutoff.timestamp())]
             stale = newest is None or (now - newest) >= timedelta(days=stale_after_days)
-            candidate = {"posts": items, "source_url": url, "fetched": len(items),
+            candidate = {"posts": items, "source_url": url, "fetched": len(all_items),
                          "newest": newest, "stale": stale}
             if best is None or (newest or datetime.min.replace(tzinfo=timezone.utc)) > (
                 best["newest"] or datetime.min.replace(tzinfo=timezone.utc)
