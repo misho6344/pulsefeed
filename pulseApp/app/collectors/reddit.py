@@ -65,7 +65,7 @@ def _reddit_media_url(value: object, suffix: str | None = None) -> str | None:
     except ValueError:
         return None
     host = (parts.hostname or "").lower()
-    if parts.scheme != "https" or not (host == "v.redd.it" or host.endswith(".redd.it") or host.endswith(".reddit.com")):
+    if parts.scheme != "https" or not (host == "v.redd.it" or host.endswith(".redd.it") or host.endswith(".reddit.com") or host.endswith(".redditmedia.com")):
         return None
     if suffix and not parts.path.endswith(suffix):
         return None
