@@ -196,3 +196,18 @@ def test_rate_limiter_spaces_calls():
             await RATE.wait("spacing")
         return time.monotonic() - t0
     assert run(go()) >= 0.09
+
+
+
+def test_reddit_parser_detects_georgian_language():
+    payload = {"data": {"children": [{"kind": "t3", "data": {
+        "id": "geo123", "title": "ქართული ამბები და საინტერესო სიახლეები",
+        "selftext": "დღეს თბილისში მნიშვნელოვანი მოვლენა მოხდა",
+        "permalink": "/r/Sakartvelo/comments/geo123/test/", "created_utc": 1781604000,
+        "subreddit": "Sakartvelo", "subreddit_name_prefixed": "r/Sakartvelo",
+        "score": 12, "num_comments": 3, "over_18": False,
+    }}]}}
+    items = parse_listing(payload)
+    assert len(items) == 1
+    assert items[0].lang == "ka"
+    assert items[0].venue == "r/Sakartvelo"
