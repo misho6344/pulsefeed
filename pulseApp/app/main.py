@@ -26,8 +26,9 @@ WEB_DIR = ROOT / "web"
 SSE_HEARTBEAT_S = 20
 
 CSP = (
-    "default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'; "
-    "connect-src 'self'; frame-src https://www.youtube-nocookie.com https://www.redditmedia.com; base-uri 'none'; form-action 'none'; "
+    "default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self' https://cdn.dashjs.org; "
+    "connect-src 'self' https://v.redd.it; media-src 'self' blob: https://v.redd.it; "
+    "frame-src https://www.youtube-nocookie.com https://www.redditmedia.com; base-uri 'none'; form-action 'none'; "
     "frame-ancestors 'none'"
 )
 
