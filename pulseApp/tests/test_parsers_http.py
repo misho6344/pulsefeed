@@ -105,6 +105,7 @@ def test_reddit_external_youtube_link_is_a_playable_video():
     assert len(items) == 1
     assert items[0].type == "video"
     assert items[0].embed_url == "https://www.youtube-nocookie.com/embed/WajIT2sCCTU"
+    assert items[0].thumb_url == "https://i.ytimg.com/vi/WajIT2sCCTU/hqdefault.jpg"
 
 
 def test_reddit_video_waits_for_signed_media_metadata():
