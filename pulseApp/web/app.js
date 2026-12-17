@@ -112,24 +112,37 @@
   function createYouTubePlayer(embedUrl, title, extraClass) {
     var wrap = el("div", "youtube-player-wrap" + (extraClass ? " " + extraClass : ""));
     var frame = el("iframe", "youtube-player-frame");
-    frame.src = embedUrl + (embedUrl.indexOf("?") >= 0 ? "&" : "?") + "autoplay=1&rel=0&playsinline=1";
-    frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+    // YouTube-ის ჩაშენებული კონტროლები გამორთულია; საიტზე რჩება მხოლოდ ჩვენი fullscreen ღილაკი.
+    var params = "autoplay=1&controls=0&fs=0&rel=0&playsinline=1&modestbranding=1&iv_load_policy=3";
+    frame.src = embedUrl + (embedUrl.indexOf("?") >= 0 ? "&" : "?") + params;
+    frame.allow = "autoplay; encrypted-media; fullscreen";
     frame.allowFullscreen = true;
     frame.setAttribute("allowfullscreen", "");
     frame.referrerPolicy = "strict-origin-when-cross-origin";
     frame.title = title || "YouTube video";
     wrap.appendChild(frame);
+
     var fullscreen = el("button", "youtube-fullscreen", "⛶");
     fullscreen.type = "button";
     fullscreen.setAttribute("aria-label", "Fullscreen");
     fullscreen.title = "Fullscreen";
+    function syncFullscreenButton() {
+      var active = document.fullscreenElement === wrap;
+      fullscreen.textContent = active ? "⤢" : "⛶";
+      fullscreen.setAttribute("aria-label", active ? "Exit fullscreen" : "Fullscreen");
+      fullscreen.title = active ? "Exit fullscreen" : "Fullscreen";
+    }
     fullscreen.addEventListener("click", function () {
-      var target = wrap.requestFullscreen ? wrap : frame;
-      if (target && target.requestFullscreen) {
-        var result = target.requestFullscreen();
+      if (document.fullscreenElement === wrap) {
+        if (document.exitFullscreen) document.exitFullscreen().catch(function () {});
+        return;
+      }
+      if (wrap.requestFullscreen) {
+        var result = wrap.requestFullscreen();
         if (result && typeof result.catch === "function") result.catch(function () {});
       }
     });
+    document.addEventListener("fullscreenchange", syncFullscreenButton);
     wrap.appendChild(fullscreen);
     return { element: wrap, frame: frame };
   }
