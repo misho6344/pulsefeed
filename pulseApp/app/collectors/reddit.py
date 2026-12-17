@@ -56,6 +56,77 @@ def _reddit_dash_url(target: object) -> str | None:
     return f"https://v.redd.it/{video_id}/DASHPlaylist.mpd"
 
 
+def _reddit_media_url(value: object, suffix: str | None = None) -> str | None:
+    if not isinstance(value, str):
+        return None
+    value = html.unescape(value.strip())
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or not (host == "v.redd.it" or host.endswith(".redd.it") or host.endswith(".reddit.com")):
+        return None
+    if suffix and not parts.path.endswith(suffix):
+        return None
+    return value if len(value) <= 2048 else None
+
+
+def _extract_media_metadata(post: dict) -> dict:
+    """Extract Reddit's canonical thumbnail and signed adaptive-stream URLs."""
+    media = post.get("secure_media") or post.get("media") or {}
+    reddit_video = media.get("reddit_video") if isinstance(media, dict) else None
+    if not isinstance(reddit_video, dict):
+        preview = post.get("preview") or {}
+        reddit_video = preview.get("reddit_video_preview") if isinstance(preview, dict) else None
+    if not isinstance(reddit_video, dict):
+        reddit_video = {}
+    preview = post.get("preview") or {}
+    images = preview.get("images") if isinstance(preview, dict) else None
+    preview_url = None
+    if isinstance(images, list) and images and isinstance(images[0], dict):
+        source = images[0].get("source") or {}
+        if isinstance(source, dict):
+            preview_url = source.get("url")
+    thumb = post.get("thumbnail")
+    if not isinstance(thumb, str) or thumb.lower() in {"", "self", "default", "nsfw", "spoiler"}:
+        thumb = preview_url
+    return {
+        "thumb_url": _reddit_media_url(thumb),
+        "dash_url": _reddit_media_url(reddit_video.get("dash_url"), "/DASHPlaylist.mpd"),
+        "hls_url": _reddit_media_url(reddit_video.get("hls_url"), "/HLSPlaylist.m3u8"),
+        "is_video": bool(reddit_video) or (post.get("post_hint") or "").lower() in {"hosted:video", "rich:video", "video"},
+    }
+
+
+def enrich_from_reddit_listing(items: list[RawItem], payload: dict) -> int:
+    """Merge metadata from Reddit's public JSON listing; archive content remains the source of truth."""
+    data = payload.get("data") if isinstance(payload, dict) else None
+    children = data.get("children") if isinstance(data, dict) else None
+    if not isinstance(children, list):
+        return 0
+    by_id = {}
+    for child in children:
+        post = child.get("data") if isinstance(child, dict) else None
+        if isinstance(post, dict) and post.get("id"):
+            by_id[str(post["id"])] = post
+    enriched = 0
+    for item in items:
+        post = by_id.get(item.external_id)
+        if not post:
+            continue
+        meta = _extract_media_metadata(post)
+        if meta["is_video"]:
+            item.type = "video"
+            item.embed_url = meta["dash_url"] or item.embed_url
+            item.hls_url = meta["hls_url"] or item.hls_url
+        if meta["thumb_url"]:
+            item.thumb_url = meta["thumb_url"]
+        if meta["thumb_url"] or meta["dash_url"] or meta["hls_url"]:
+            enriched += 1
+    return enriched
+
+
 def parse_archive_posts(payload: dict) -> list[RawItem]:
     """Arctic Shift /api/posts/search პასუხის data მასივს RawItem-ებად გარდაქმნის."""
     rows = payload.get("data") or []
@@ -97,9 +168,8 @@ def parse_archive_posts(payload: dict) -> list[RawItem]:
             genre=genre_for_subreddit(subreddit),
             venue=f"r/{subreddit}" if subreddit else None,
             thumb_url=(d.get("url") if _type(d) == "photo" and isinstance(d.get("url"), str) and d.get("url").startswith("https://") else None),
-            # Redditmedia iframe ხშირად ბლოკავს ჩაშენებას. ვუშვებთ მხოლოდ
-            # Reddit-ის საკუთარ DASH manifest-ს, რომელსაც ფიდის პლეერი მართავს.
-            embed_url=_reddit_dash_url(d.get("url")) if _type(d) == "video" else None,
+            # DASH/HLS signed URLs are filled from Reddit's public listing metadata.
+            embed_url=None,
             is_nsfw=bool(d.get("over_18")),
             likes=d.get("score"),
             comments=d.get("num_comments"),
@@ -163,6 +233,26 @@ class RedditCollector(BaseCollector):
                 if not isinstance(payload, dict) or payload.get("error"):
                     raise ValueError(f"Arctic Shift API error: {payload.get('error') if isinstance(payload, dict) else 'invalid response'}")
                 items = parse_archive_posts(payload)
+                # Arctic Shift is excellent for discovery/archive text, but its documented
+                # search fields omit Reddit's media object. Enrich matching recent posts
+                # from Reddit's public JSON listing (no login/cookies/API key required).
+                if items and any(x.type in ("video", "photo") for x in items):
+                    try:
+                        listing = await fetch_with_policy(
+                            self.svc.client,
+                            f"https://www.reddit.com/r/{subreddit}/new.json",
+                            params={"limit": 100, "raw_json": 1},
+                            headers=request_headers,
+                            rate_key=RATE_KEY, on_attempt=self.count_request,
+                            retries=0, timeout=15.0,
+                        )
+                        enriched = enrich_from_reddit_listing(items, listing.json())
+                        if enriched:
+                            log.info("Enriched %d Reddit media items from r/%s listing", enriched, subreddit)
+                    except (FetchError, ValueError, TypeError) as media_exc:
+                        # Metadata enrichment is optional: never discard good archive text
+                        # because Reddit's public listing is rate-limited or temporarily down.
+                        log.info("Reddit media metadata unavailable for r/%s: %s", subreddit, media_exc)
                 self.mark(True)
                 if items:
                     res = await asyncio.to_thread(self.svc.ingestor.ingest, items)
