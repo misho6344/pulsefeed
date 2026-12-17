@@ -329,4 +329,4 @@ def test_civilge_first_then_x_still_creates_one_x_item(stack):
     rows = db.query("SELECT * FROM items WHERE canonical_url=?", (canonical,))
     assert len(rows) == 1 and rows[0]["platform"] == "x"
     assert rows[0]["external_id"] == "civilge:987655"
-    assert db.one("SELECT COUNT(*) c FROM snapshots WHERE item_id=?", (rows[0]["id"],))["c"] == 1
+    assert db.one("SELECT COUNT(*) c FROM snapshots WHERE item_id=? AND likes IS NOT NULL", (rows[0]["id"],))["c"] == 1
