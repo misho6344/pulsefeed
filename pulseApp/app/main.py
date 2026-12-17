@@ -27,7 +27,7 @@ SSE_HEARTBEAT_S = 20
 
 CSP = (
     "default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'; "
-    "connect-src 'self'; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; "
+    "connect-src 'self'; frame-src https://www.youtube-nocookie.com https://www.redditmedia.com; base-uri 'none'; form-action 'none'; "
     "frame-ancestors 'none'"
 )
 
