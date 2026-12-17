@@ -11,7 +11,7 @@
       views: "ნახვა", likes: "მოწონება", comments: "კომენტარი", perHour: "/სთ", also: "ასევე",
       newer: "ახალი განახლებები — ჩვენება", warming: "ვაგროვებთ პირველ მონაცემებს — რეიტინგი რამდენიმე წუთში დაიხვეწება.",
       emptyTitle: "ჯერ ცარიელია", emptyBody: "პირველი კადრები ~5 წუთში გამოჩნდება. თუ ცარიელი დარჩა, გადაამოწმე .env (YT_API_KEY) და ტერმინალის ლოგი.",
-      play: "ვიდეოს ჩართვა", justNow: "ახლა", m: "წთ", h: "სთ", d: "დღე", ago: "წინ", error: "კავშირის შეცდომა",
+      play: "ვიდეოს ჩართვა", viewPost: "პოსტის ნახვა", close: "დახურვა", loadingPost: "კონტენტი იტვირთება…", noArchivedText: "ტექსტი არქივში არ არის შენახული.", openReddit: "Reddit-ზე გახსნა", justNow: "ახლა", m: "წთ", h: "სთ", d: "დღე", ago: "წინ", error: "კავშირის შეცდომა",
     },
     en: {
       allGenres: "All genres", noLang: "No language", g_news: "News", g_sports: "Sports", g_music: "Music", g_gaming: "Gaming", g_entertainment: "Entertainment", g_comedy: "Comedy", g_tech: "Tech", g_science: "Science", g_education: "Education", g_lifestyle: "Lifestyle", g_animals: "Animals", g_other: "Other",
@@ -22,7 +22,7 @@
       views: "views", likes: "likes", comments: "comments", perHour: "/h", also: "also",
       newer: "New updates — show", warming: "Collecting first data — ranking will sharpen in a few minutes.",
       emptyTitle: "Nothing here yet", emptyBody: "First data appears in ~5 minutes. If it stays empty, check .env (YT_API_KEY) and the terminal log.",
-      play: "Play video", justNow: "now", m: "m", h: "h", d: "d", ago: "ago", error: "Connection error",
+      play: "Play video", viewPost: "View post", close: "Close", loadingPost: "Loading content…", noArchivedText: "No text was available in the archive.", openReddit: "Open on Reddit", justNow: "now", m: "m", h: "h", d: "d", ago: "ago", error: "Connection error",
     },
   };
   var lang = (navigator.language || "en").toLowerCase().indexOf("ka") === 0 ? "ka" : "en";
@@ -88,6 +88,72 @@
   var feedEl = $("feed");
   var cards = new Map();   // id -> {root, refs}
 
+  var postDialog = $("post-dialog");
+  var detailCache = new Map();
+
+  $("post-dialog-close").addEventListener("click", function () { postDialog.close(); });
+  postDialog.addEventListener("click", function (ev) {
+    if (ev.target === postDialog) postDialog.close();
+  });
+
+  function renderRedditDetail(detail) {
+    var content = $("post-dialog-content");
+    content.textContent = "";
+    if (detail.thumb_url && detail.type === "photo") {
+      var image = el("img", "post-detail-image");
+      image.loading = "lazy"; image.decoding = "async"; image.alt = detail.title || "Reddit image";
+      image.src = detail.thumb_url;
+      content.appendChild(image);
+    }
+    var text = el("p", "post-detail-text", detail.body || T.noArchivedText);
+    content.appendChild(text);
+    if (detail.type === "video" && detail.embed_url &&
+        detail.embed_url.indexOf("https://www.redditmedia.com/") === 0) {
+      var play = el("button", "ghost post-detail-play", T.play);
+      play.type = "button";
+      play.addEventListener("click", function () {
+        var frame = el("iframe", "post-detail-video");
+        frame.loading = "lazy";
+        frame.src = detail.embed_url;
+        frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+        frame.referrerPolicy = "strict-origin-when-cross-origin";
+        frame.title = detail.title || "Reddit video";
+        play.replaceWith(frame);
+      }, { once: true });
+      content.appendChild(play);
+    }
+    var source = safeHref(detail.url);
+    if (source) {
+      var link = el("a", "post-detail-source", T.openReddit);
+      link.href = source; link.target = "_blank"; link.rel = "noopener noreferrer";
+      content.appendChild(link);
+    }
+  }
+
+  function openRedditPost(item) {
+    $("post-dialog-title").textContent = item.title || "Reddit";
+    $("post-dialog-content").textContent = T.loadingPost;
+    if (!postDialog.open) postDialog.showModal();
+    if (detailCache.has(item.id)) {
+      renderRedditDetail(detailCache.get(item.id));
+      return;
+    }
+    fetch("/api/v1/item/" + encodeURIComponent(item.id), { cache: "force-cache" })
+      .then(function (response) {
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        return response.json();
+      })
+      .then(function (detail) {
+        detailCache.set(item.id, detail);
+        if (postDialog.open && $("post-dialog-title").textContent === (item.title || "Reddit")) {
+          renderRedditDetail(detail);
+        }
+      })
+      .catch(function () {
+        if (postDialog.open) $("post-dialog-content").textContent = T.error;
+      });
+  }
+
   function buildCard(it) {
     var root = el("article", "card fresh");
     root.dataset.id = it.id;
@@ -147,10 +213,16 @@
     body.appendChild(meta);
 
     var h = el("h2", "title");
-    if (href) { var l = el("a", null, it.title || href); l.href = href; l.target = "_blank"; l.rel = "noopener noreferrer"; h.appendChild(l); }
+    if (href) { var l = el("a", null, it.title || href); l.href = href; l.target = "_blank"; l.rel = "noopener noreferrer"; if (it.platform === "reddit") l.addEventListener("click", function (ev) { ev.preventDefault(); openRedditPost(it); }); h.appendChild(l); }
     else h.textContent = it.title || "";
     body.appendChild(h);
 
+    if (it.platform === "reddit") {
+      var detailButton = el("button", "ghost post-open", T.viewPost);
+      detailButton.type = "button";
+      detailButton.addEventListener("click", function () { openRedditPost(it); });
+      body.appendChild(detailButton);
+    }
     var stats = el("div", "stats");
     var refs = { rank: rank, prov: prov, stats: stats, also: null };
     body.appendChild(stats);
