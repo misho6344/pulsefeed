@@ -14,7 +14,7 @@ DEFAULT_REDDIT_SOURCES = (
     "sakartvelo/hot", "sakartvelo_ge/hot", "tbilisi/hot", "batumi/hot",
 )
 
-DEFAULT_WEIGHTS = {"youtube": 1.0, "reddit": 1.0, "instagram": 1.0, "x": 1.0}
+DEFAULT_WEIGHTS = {"youtube": 1.0, "reddit": 1.0, "instagram": 1.0, "x": 1.0, "civilge": 1.0}
 DEFAULT_SOCIAL_BLOCKED = ("nsfw", "porn", "xxx", "onlyfans", "gore")
 
 
@@ -84,6 +84,8 @@ class Config:
     x_accounts: tuple[str, ...] = ()
     x_poll_s: int = 900
     x_max_age_days: int = 30             # X-ის პოსტების ასაკის ზღვარი
+    x_stale_after_days: int = 3
+    civilge_poll_s: int = 900
     social_blocked_words: tuple[str, ...] = DEFAULT_SOCIAL_BLOCKED
 
     # --- რანჟირება
@@ -137,6 +139,8 @@ def load_config(**overrides) -> Config:
         x_accounts=_csv(g("X_ACCOUNTS", "")),
         x_poll_s=int(g("X_POLL_S", "900")),
         x_max_age_days=max(1, min(90, int(g("X_MAX_AGE_DAYS", "30")))),
+        x_stale_after_days=max(1, min(30, int(g("X_STALE_AFTER_DAYS", "3")))),
+        civilge_poll_s=max(300, min(3600, int(g("CIVILGE_POLL_S", "900")))),
         social_blocked_words=_csv(g("SOCIAL_BLOCKED_WORDS", ",".join(DEFAULT_SOCIAL_BLOCKED))),
         weights=_weights(g("WEIGHTS", "")),
         gravity=float(g("GRAVITY", "1.5")),
