@@ -244,4 +244,9 @@ class XCollector(BaseCollector):
             else:
                 row["stale_vs_civilge"] = newest is None
         self.status.extra = {"accounts": health, "newest_civilge": civil_newest}
+        for row in health:
+            if row["ok"]:
+                log.info("X RSS @%s source=%s fetched=%s kept=%s newest=%s stale=%s stale_vs_civilge=%s",
+                         row["account"], row["source"], row["fetched"], row["kept"], row["newest"],
+                         row["stale"], row.get("stale_vs_civilge"))
         return total
