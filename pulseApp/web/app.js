@@ -113,9 +113,9 @@
     var wrap = el("div", "youtube-player-wrap" + (extraClass ? " " + extraClass : ""));
     var frame = el("iframe", "youtube-player-frame");
     // YouTube-ის ჩაშენებული კონტროლები გამორთულია; საიტზე რჩება მხოლოდ ჩვენი fullscreen ღილაკი.
-    var params = "autoplay=1&controls=0&fs=0&rel=0&playsinline=1&modestbranding=1&iv_load_policy=3";
+    var params = "autoplay=1&rel=0&playsinline=1";
     frame.src = embedUrl + (embedUrl.indexOf("?") >= 0 ? "&" : "?") + params;
-    frame.allow = "autoplay; encrypted-media; fullscreen";
+    frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
     frame.allowFullscreen = true;
     frame.setAttribute("allowfullscreen", "");
     frame.referrerPolicy = "strict-origin-when-cross-origin";
