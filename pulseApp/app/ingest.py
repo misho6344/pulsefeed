@@ -93,8 +93,9 @@ class Ingestor:
         lang = it.lang or guess_lang(f"{title or ''} {body or ''}")
 
         preserve_metrics = False
+        is_civilge = it.venue == "Civil.ge RSS" or it.external_id.startswith("civilge:")
         row = conn.execute(
-            "SELECT id FROM items WHERE platform=? AND external_id=?", (it.platform, it.external_id)
+            "SELECT id, platform, external_id FROM items WHERE platform=? AND external_id=?", (it.platform, it.external_id)
         ).fetchone()
         # X post and Civil.ge article become one feed item when their canonical article URL matches.
         if row is None and it.canonical_url:
@@ -104,15 +105,21 @@ class Ingestor:
             ).fetchone()
         if row:
             item_id = row["id"]
-            if it.platform == "civilge":
-                # RSS owns canonical article identity/content; preserve X snapshots already attached to this row.
+            if is_civilge:
+                # Civil.ge enriches the X item but never creates a second platform entry.
+                # If an X status already owns the row, preserve its tweet ID and URL.
+                keep_x_identity = row["platform"] == "x" and not row["external_id"].startswith("civilge:")
                 conn.execute(
-                    "UPDATE items SET platform='civilge', external_id=?, url=?, author=?, author_url=?, "
+                    "UPDATE items SET platform='x', "
+                    "external_id=CASE WHEN ? THEN external_id ELSE ? END, "
+                    "url=CASE WHEN ? THEN url ELSE ? END, author=?, author_url=?, "
                     "title=COALESCE(?,title), body=COALESCE(?,body), canonical_url=COALESCE(?,canonical_url), "
-                    "type=?, thumb_url=COALESCE(?,thumb_url), embed_url=COALESCE(?,embed_url), "
+                    "type=CASE WHEN type='video' THEN type ELSE ? END, "
+                    "thumb_url=COALESCE(?,thumb_url), embed_url=COALESCE(?,embed_url), "
                     "hls_url=COALESCE(?,hls_url), is_nsfw=?, genre=COALESCE(?,genre), "
                     "lang=COALESCE(?,lang), venue=COALESCE(?,venue) WHERE id=?",
-                    (it.external_id, url, author, safe_url(it.author_url), title, body, safe_url(it.canonical_url),
+                    (int(keep_x_identity), it.external_id, int(keep_x_identity), url,
+                     author, safe_url(it.author_url), title, body, safe_url(it.canonical_url),
                      itype, safe_url(it.thumb_url), safe_url(it.embed_url), safe_url(it.hls_url), int(it.is_nsfw),
                      genre, lang, _clip(it.venue, 100), item_id),
                 )
@@ -125,7 +132,7 @@ class Ingestor:
                     (safe_url(it.canonical_url), safe_url(it.thumb_url), safe_url(it.embed_url),
                      safe_url(it.hls_url), int(it.is_nsfw), genre, lang, _clip(it.venue, 100), item_id),
                 )
-            if it.platform == "civilge":
+            if is_civilge:
                 has_metrics = conn.execute(
                     "SELECT 1 FROM snapshots WHERE item_id=? AND "
                     "(views IS NOT NULL OR likes IS NOT NULL OR comments IS NOT NULL OR shares IS NOT NULL) LIMIT 1",
