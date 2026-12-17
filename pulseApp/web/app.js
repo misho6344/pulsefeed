@@ -177,8 +177,7 @@
       var note = el("div", "video-error", T.videoUnavailable);
       cleanup();
       if (originalNodes) {
-        container.textContent = "";
-        container.appendChild(note);
+        restore();
       } else if (failureParent) {
         failureParent.appendChild(note);
       } else if (trigger.parentNode) {
