@@ -117,7 +117,7 @@ def parse_civilge_feed(xml: str, now: int | None = None) -> list[RawItem]:
             type="photo" if thumb else "post", published_at=published,
             title=title[:500] or body[:120], body=body or None,
             author="Civil Georgia", author_url="https://civil.ge/",
-            venue="Civil.ge RSS", lang=guess_lang(title + " " + body),
+            venue="Civil.ge RSS", lang=guess_lang(title + " " + body), genre="news",
             thumb_url=thumb, views=None, likes=None, comments=None, shares=None,
         ))
     return sorted(out, key=lambda item: item.published_at, reverse=True)
