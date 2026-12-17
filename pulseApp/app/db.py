@@ -114,6 +114,10 @@ class DB:
             if "canonical_url" not in cols:
                 self.conn.execute("ALTER TABLE items ADD COLUMN canonical_url TEXT")
             self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_canonical ON items (canonical_url)")
+            # Fold previously collected Civil.ge rows into the unified X platform without losing IDs or snapshots.
+            self.conn.execute(
+                "UPDATE items SET platform='x', external_id='civilge:' || external_id WHERE platform='civilge'"
+            )
 
     def execute(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:
         with self.lock:
