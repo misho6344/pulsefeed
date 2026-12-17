@@ -87,7 +87,7 @@ def test_fetch_posts_skips_http_500_source_and_uses_freshest_rss(monkeypatch):
     monkeypatch.setattr(xc, "fetch_with_policy", fake_fetch)
     result = asyncio.run(xc.fetch_posts(None, "CivilGe", max_age_days=30, stale_after_days=3, now=NOW))
     assert result["newest"] == NOW.replace(hour=19, minute=10)
-    assert result["source_url"] == "https://shitter.privacy2026.st/CivilGe/rss"
+    assert result["source_url"] == "https://nitter.privacydev.net/CivilGe/rss"
     assert result["stale"] is False
     assert result["posts"][0].likes == 17
     assert result["posts"][0].comments == 4
