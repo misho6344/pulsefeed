@@ -65,6 +65,7 @@ button, select { font: inherit; color: inherit; }
 .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .chip[data-platform="youtube"] .dot { background: var(--yt); }
 .chip[data-platform="reddit"] .dot { background: var(--rd); }
+.chip[data-platform="civilge"] .dot { background: var(--accent); }
 .chip[data-state="off"] { opacity: .55; }
 .chip[data-state="warn"]::after { content: "!"; color: var(--warn); font-weight: 700; }
 
@@ -128,6 +129,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px; }
 .badge.reddit i { background: var(--rd); }
 .badge.instagram i { background: var(--ig); }
 .badge.x i { background: var(--x); }
+.badge.civilge i { background: var(--accent); }
 .meta a { color: inherit; text-decoration: none; }
 .meta a:hover { text-decoration: underline; }
 .title { margin: 0; font-size: 16px; line-height: 1.3; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
