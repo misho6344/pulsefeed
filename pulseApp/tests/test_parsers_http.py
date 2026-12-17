@@ -5,7 +5,7 @@ import asyncio
 import httpx
 import pytest
 
-from app.collectors.reddit import enrich_from_post_records, parse_archive_posts
+from app.collectors.reddit import _extract_preview_image_from_html, enrich_from_post_records, parse_archive_posts
 from app.collectors.youtube import parse_videos
 from app.http import RATE, FetchError, fetch_with_policy
 from app.models import guess_lang, safe_url
@@ -122,6 +122,25 @@ def test_reddit_link_post_uses_archived_preview_thumbnail():
     }]})
     assert count == 1
     assert items[0].thumb_url == "https://b.thumbs.redditmedia.com/science-preview.jpg"
+
+
+
+def test_reddit_external_page_open_graph_image_is_extracted():
+    html = """
+    <html><head>
+      <meta property="og:title" content="Science story">
+      <meta property="og:image" content="https://cdn.example.org/images/species.jpg">
+    </head></html>
+    """
+    image = _extract_preview_image_from_html(html, "https://example.org/story")
+    assert image == "https://cdn.example.org/images/species.jpg"
+
+
+def test_reddit_external_page_relative_twitter_image_is_extracted():
+    html = '<meta name="twitter:image" content="/media/preview.jpg">'
+    image = _extract_preview_image_from_html(html, "https://example.org/story")
+    assert image == "https://example.org/media/preview.jpg"
+
 
 
 def test_reddit_external_publisher_preview_thumbnail_is_accepted():
