@@ -153,6 +153,7 @@ class CivilGeCollector(BaseCollector):
                 await asyncio.to_thread(self.svc.db.set_meta, "civilge_feed_newest", str(newest))
             self.status.extra = {"feed_url": FEED_URL, "fetched": len(items), "newest": newest}
             self.mark(True)
+            log.info("Civil.ge RSS fetched=%s newest=%s", len(items), newest)
             return len(items)
         except (FetchError, ValueError, TypeError) as exc:
             self.mark(False, str(exc))
