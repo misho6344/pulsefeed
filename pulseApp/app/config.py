@@ -8,7 +8,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 DEFAULT_REDDIT_SOURCES = (
-    "all/rising", "all/hot", "popular/hot",
     "worldnews/hot", "technology/hot", "science/hot", "videos/hot",
     "gaming/hot", "movies/hot", "sports/hot", "music/hot", "space/hot",
     # საქართველოს თემატური საზოგადოებები — hot ფიდი
@@ -75,8 +74,6 @@ class Config:
     # --- Reddit
     reddit_sources: tuple[str, ...] = DEFAULT_REDDIT_SOURCES
     reddit_poll_s: int = 300
-    reddit_client_id: str = ""
-    reddit_client_secret: str = ""
     reddit_user_agent: str = "pulsefeed/1.0 (personal self-hosted aggregator)"
 
     # --- რანჟირება
@@ -123,8 +120,6 @@ def load_config(**overrides) -> Config:
         yt_category_s=int(g("YT_CATEGORY_S", "1200")),
         reddit_sources=tuple(dict.fromkeys((*DEFAULT_REDDIT_SOURCES, *_csv(g("REDDIT_SOURCES", ""))))),
         reddit_poll_s=int(g("REDDIT_POLL_S", "300")),
-        reddit_client_id=g("REDDIT_CLIENT_ID", "").strip(),
-        reddit_client_secret=g("REDDIT_CLIENT_SECRET", "").strip(),
         reddit_user_agent=g("REDDIT_USER_AGENT", "pulsefeed/1.0 (personal self-hosted aggregator)"),
         weights=_weights(g("WEIGHTS", "")),
         gravity=float(g("GRAVITY", "1.5")),
