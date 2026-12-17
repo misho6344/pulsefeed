@@ -319,3 +319,11 @@ def test_default_youtube_category_regions_include_georgia():
 
     assert "GE" in Config().yt_regions
     assert "GE" in Config().yt_category_regions
+
+
+
+def test_default_reddit_sources_include_georgian_communities(cfg):
+    from app.config import DEFAULT_REDDIT_SOURCES, load_config
+
+    assert {"sakartvelo/hot", "sakartvelo_ge/hot", "tbilisi/hot", "batumi/hot"} <= set(DEFAULT_REDDIT_SOURCES)
+    assert set(DEFAULT_REDDIT_SOURCES) <= set(load_config(REDDIT_SOURCES="AskCaucasus/hot").reddit_sources)
