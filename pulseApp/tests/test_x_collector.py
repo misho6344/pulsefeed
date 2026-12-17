@@ -32,6 +32,50 @@ def test_rss_parser_discards_old_pinned_post_and_keeps_today_posts_sorted():
     assert items[0].canonical_url == "https://civil.ge/archives/12345"
 
 
+def test_rss_parser_extracts_photo_from_media_content_and_html_description():
+    xml = """<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+    <channel>
+      <item>
+        <title>Photo attached update</title>
+        <link>https://x.com/CivilGe/status/41001</link>
+        <description><![CDATA[<p>Photo attached</p><img src="https://pbs.twimg.com/media/AbCdEf.jpg?format=jpg&name=large"/>]]></description>
+        <pubDate>Thu, 17 Dec 2026 19:10:00 +0000</pubDate>
+      </item>
+      <item>
+        <title>Second photo update</title>
+        <link>https://x.com/CivilGe/status/41002</link>
+        <description>Second photo update</description>
+        <pubDate>Thu, 17 Dec 2026 19:00:00 +0000</pubDate>
+        <media:content url="https://pbs.twimg.com/media/ZyXwVu.jpg" medium="image"/>
+      </item>
+    </channel></rss>"""
+    items = parse_rss_items(xml, "CivilGe", max_age_days=30, now=NOW)
+    by_id = {item.external_id: item for item in items}
+    assert by_id["41001"].thumb_url == "https://pbs.twimg.com/media/AbCdEf.jpg?format=jpg&name=large"
+    assert by_id["41001"].type == "photo"
+    assert by_id["41002"].thumb_url == "https://pbs.twimg.com/media/ZyXwVu.jpg"
+    assert by_id["41002"].type == "photo"
+
+
+def test_hydrate_metrics_recovers_x_photo_thumbnail(monkeypatch):
+    from app.collectors import x as xc
+    from app.models import RawItem
+
+    item = RawItem(platform="x", external_id="41003", url="https://x.com/a/status/41003",
+                   type="post", published_at=int(NOW.timestamp()))
+    class Response:
+        def json(self):
+            return {"favorite_count": 5, "photos": [
+                {"url": "https://pbs.twimg.com/media/Photo123.jpg?name=small"}
+            ]}
+    async def fake_fetch(*args, **kwargs):
+        return Response()
+    monkeypatch.setattr(xc, "fetch_with_policy", fake_fetch)
+    assert asyncio.run(xc.hydrate_metrics(None, [item])) == 1
+    assert item.thumb_url == "https://pbs.twimg.com/media/Photo123.jpg?name=small"
+    assert item.type == "photo"
+
+
 def test_rss_parser_skips_missing_and_future_dates():
     xml = _rss(
         _item("10004", "", "Missing date story"),
