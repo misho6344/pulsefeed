@@ -95,6 +95,18 @@ def test_reddit_archive_parser():
     assert b.type == "photo" and b.is_nsfw and b.author is None
 
 
+def test_reddit_video_uses_direct_dash_manifest_not_redditmedia_embed():
+    payload = {"data": [{
+        "id": "post123", "title": "Video", "selftext": "", "author": "user",
+        "subreddit": "videos", "created_utc": 1781604000,
+        "post_hint": "hosted:video", "url": "https://v.redd.it/videoABC?source=share",
+    }]}
+    items = parse_archive_posts(payload)
+    assert len(items) == 1
+    assert items[0].type == "video"
+    assert items[0].embed_url == "https://v.redd.it/videoABC/DASHPlaylist.mpd"
+
+
 def test_reddit_archive_parser_tolerates_garbage():
     assert parse_archive_posts({}) == []
     assert parse_archive_posts({"data": None}) == []
