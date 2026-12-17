@@ -146,8 +146,6 @@ async def fetch_posts(client, handle: str, blocked: tuple[str, ...] = (),
                 best["newest"] or datetime.min.replace(tzinfo=timezone.utc)
             ):
                 best = candidate
-            if not stale:
-                return candidate
         except Exception as exc:
             errors.append(f"{url}: {type(exc).__name__}: {exc}")
             log.warning("X RSS source failed for @%s (%s): %s", handle, url, exc)
@@ -203,11 +201,8 @@ class XCollector(BaseCollector):
             result = await asyncio.to_thread(self.svc.ingestor.ingest, items)
             self.status.items_total += result.new
             total = len(items)
-        civil = await asyncio.to_thread(
-            self.svc.db.one,
-            "SELECT MAX(published_at) AS newest FROM items WHERE platform='civilge'",
-        )
-        civil_newest = civil["newest"] if civil else None
+        civil_newest = await asyncio.to_thread(self.svc.db.get_meta, "civilge_feed_newest")
+        civil_newest = int(civil_newest) if civil_newest else None
         for row in health:
             if not row["ok"]:
                 continue
