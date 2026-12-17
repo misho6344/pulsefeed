@@ -58,3 +58,52 @@ def test_collect_continues_when_one_account_source_fails():
     assert posts == ["Working"]
     assert health[0]["ok"] is False and "500" in health[0]["error"]
     assert health[1]["ok"] is True and health[1]["fetched"] == 1
+
+
+def test_fetch_posts_skips_http_500_source_and_uses_freshest_rss(monkeypatch):
+    from app.collectors import x as xc
+
+    old_feed = _rss(_item("20001", "Sat, 12 Dec 2026 10:00:00 +0000", "Older mirror update"))
+    fresh_feed = _rss(_item("20002", "Thu, 17 Dec 2026 19:10:00 +0000", "Fresh mirror update"))
+    calls = []
+
+    class Response:
+        headers = {"content-type": "application/rss+xml"}
+        def __init__(self, text):
+            self.text = text
+        def json(self):
+            return {"favorite_count": 17, "reply_count": 4, "retweet_count": 3, "views": {"count": "900"}}
+
+    async def fake_fetch(client, url, **kwargs):
+        calls.append(url)
+        if "twiiit.com" in url:
+            raise RuntimeError("HTTP 500")
+        if "tweet-result" in url:
+            return Response("{}")
+        if "shitter.privacy2026.st" in url:
+            return Response(old_feed)
+        return Response(fresh_feed)
+
+    monkeypatch.setattr(xc, "fetch_with_policy", fake_fetch)
+    result = asyncio.run(xc.fetch_posts(None, "CivilGe", max_age_days=30, stale_after_days=3, now=NOW))
+    assert result["newest"] == NOW.replace(hour=19, minute=10)
+    assert result["source_url"] == "https://shitter.privacy2026.st/CivilGe/rss"
+    assert result["stale"] is False
+    assert result["posts"][0].likes == 17
+    assert result["posts"][0].comments == 4
+    assert result["posts"][0].shares == 3
+    assert result["posts"][0].views == 900
+    assert any("tweet-result" in url for url in calls)
+
+
+def test_metrics_hydration_failure_does_not_remove_rss_post(monkeypatch):
+    from app.collectors import x as xc
+    from app.models import RawItem
+
+    item = RawItem(platform="x", external_id="123456", url="https://x.com/a/status/123456",
+                   type="post", published_at=int(NOW.timestamp()))
+    async def failed(*args, **kwargs):
+        raise RuntimeError("metrics unavailable")
+    monkeypatch.setattr(xc, "fetch_with_policy", failed)
+    assert asyncio.run(xc.hydrate_metrics(None, [item])) == 0
+    assert item.external_id == "123456"
