@@ -188,7 +188,7 @@ async def collect(handles: tuple[str, ...] | list[str], fetch_one):
         try:
             result = await fetch_one(handle)
             posts.extend(result["posts"])
-            health.append({"account": handle, "ok": True, "fetched": result["fetched"],
+            health.append({"account": handle, "ok": True, "fetched": result["fetched"], "kept": len(result["posts"]),
                            "newest": result["newest"].isoformat() if result["newest"] else None,
                            "stale": result["stale"], "source": result["source_url"]})
         except Exception as exc:
