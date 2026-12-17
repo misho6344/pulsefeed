@@ -51,6 +51,47 @@ def test_youtube_cycle_discovers_refreshes_and_spends_quota(cfg):
     assert n == 6 and col.status.extra["quota_used"] == 3
 
 
+def test_youtube_georgia_search_discovers_and_hydrates_popular_videos(cfg):
+    calls = []
+
+    def handler(req):
+        params = dict(req.url.params)
+        calls.append((req.url.path, params))
+        if req.url.path == "/youtube/v3/search":
+            return httpx.Response(200, json={"items": [{"id": {"videoId": "abc123XYZ_-"}}]})
+        if req.url.path == "/youtube/v3/videos":
+            return httpx.Response(200, json={"items": [YT["items"][0]]})
+        raise AssertionError(f"unexpected request: {req.url}")
+
+    svc = make_svc(cfg, handler)
+
+    async def go():
+        RATE.configure("youtube", 0)
+        col = YouTubeCollector(svc)
+        return col, await col._search_georgia()
+
+    col, n = run(go())
+    assert n == 1 and len(calls) == 2
+    search_path, search = calls[0]
+    assert search_path == "/youtube/v3/search"
+    assert search["regionCode"] == "GE" and search["relevanceLanguage"] == "ka"
+    assert search["order"] == "viewCount" and search["type"] == "video"
+    assert "საქართველო" in search["q"] and search["maxResults"] == "50"
+    assert calls[1][0] == "/youtube/v3/videos" and calls[1][1]["id"] == "abc123XYZ_-"
+    row = svc.db.one("SELECT venue, views, likes, comments FROM items JOIN snapshots ON items.id=snapshots.item_id WHERE external_id='abc123XYZ_-'")
+    assert row["venue"] == "საქართველო · YouTube ძიება"
+    assert (row["views"], row["likes"], row["comments"]) == (1234567, 5000, 321)
+    assert svc.db.get_meta("yt_search_quota_used") == "1"
+    assert svc.quota.used() == 1
+
+
+def test_youtube_search_quota_has_separate_daily_limit(db):
+    q = Quota(db, 100)
+    assert all(q.spend_search() for _ in range(80))
+    assert not q.spend_search()
+    assert db.get_meta("yt_search_quota_used") == "80"
+
+
 def test_youtube_respects_budget(cfg):
     calls = []
 
@@ -131,7 +172,7 @@ def test_reddit_cycle_fetches_arctic_shift_and_deduplicates(cfg):
     col, n1, n2 = run(go())
     assert len(calls) == 2
     assert all(x[0] == "arctic-shift.photon-reddit.com" and x[1] == "/api/posts/search" for x in calls)
-    assert calls[0][2]["subreddit"] == "sakartvelo" and calls[0][2]["limit"] == "25"
+    assert calls[0][2]["subreddit"] == "sakartvelo" and calls[0][2]["limit"] == "50"
     assert calls[0][3] is None
     assert n1 == 2 and n2 == 2
     assert svc.db.one("SELECT COUNT(*) c FROM items")["c"] == 2
@@ -160,8 +201,8 @@ def test_reddit_422_retries_with_smaller_window(cfg):
 
     col = run(go())
     assert len(calls) == 2
-    assert calls[0]["limit"] == "25"
-    assert calls[1]["limit"] == "10"
+    assert calls[0]["limit"] == "50"
+    assert calls[1]["limit"] == "25"
     assert int(calls[1]["after"]) > int(calls[0]["after"])
     assert col._err == 0 and col._ok == 1
 
