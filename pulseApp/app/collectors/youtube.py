@@ -191,7 +191,7 @@ class YouTubeCollector(BaseCollector):
             "part": "snippet", "type": "video", "q": GEORGIA_SEARCH_QUERY,
             "regionCode": "GE", "relevanceLanguage": "ka", "order": "viewCount",
             "publishedAfter": datetime.fromtimestamp(time.time() - 14 * 86400, timezone.utc).isoformat().replace("+00:00", "Z"),
-            "maxResults": 50, "safeSearch": "moderate", "key": self.svc.cfg.yt_api_key,
+            "maxResults": 50, "safeSearch": "moderate", "videoEmbeddable": "true", "key": self.svc.cfg.yt_api_key,
         }
         try:
             resp = await fetch_with_policy(
