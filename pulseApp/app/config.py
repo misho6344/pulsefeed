@@ -14,7 +14,8 @@ DEFAULT_REDDIT_SOURCES = (
     "sakartvelo/hot", "sakartvelo_ge/hot", "tbilisi/hot", "batumi/hot",
 )
 
-DEFAULT_WEIGHTS = {"youtube": 1.0, "reddit": 1.0}
+DEFAULT_WEIGHTS = {"youtube": 1.0, "reddit": 1.0, "instagram": 1.0, "x": 1.0}
+DEFAULT_SOCIAL_BLOCKED = ("nsfw", "porn", "xxx", "onlyfans", "gore")
 
 
 def _load_dotenv(path: Path) -> dict[str, str]:
@@ -77,6 +78,13 @@ class Config:
     reddit_poll_s: int = 300
     reddit_user_agent: str = "pulsefeed/1.0 (personal self-hosted aggregator)"
 
+    # --- Instagram და X (უავტორიზაციო საჯარო გვერდები; ცარიელი = გამორთულია)
+    instagram_accounts: tuple[str, ...] = ()
+    instagram_poll_s: int = 900
+    x_accounts: tuple[str, ...] = ()
+    x_poll_s: int = 900
+    social_blocked_words: tuple[str, ...] = DEFAULT_SOCIAL_BLOCKED
+
     # --- რანჟირება
     weights: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
     ema_alpha: float = 0.4
@@ -123,6 +131,11 @@ def load_config(**overrides) -> Config:
         reddit_sources=tuple(dict.fromkeys((*DEFAULT_REDDIT_SOURCES, *_csv(g("REDDIT_SOURCES", ""))))),
         reddit_poll_s=int(g("REDDIT_POLL_S", "300")),
         reddit_user_agent=g("REDDIT_USER_AGENT", "pulsefeed/1.0 (personal self-hosted aggregator)"),
+        instagram_accounts=_csv(g("INSTAGRAM_ACCOUNTS", "")),
+        instagram_poll_s=int(g("INSTAGRAM_POLL_S", "900")),
+        x_accounts=_csv(g("X_ACCOUNTS", "")),
+        x_poll_s=int(g("X_POLL_S", "900")),
+        social_blocked_words=_csv(g("SOCIAL_BLOCKED_WORDS", ",".join(DEFAULT_SOCIAL_BLOCKED))),
         weights=_weights(g("WEIGHTS", "")),
         gravity=float(g("GRAVITY", "1.5")),
         min_samples=int(g("MIN_SAMPLES", "2")),

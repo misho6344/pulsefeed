@@ -5,7 +5,8 @@ import asyncio
 import time
 from collections import defaultdict, deque
 
-ALIASES = {"yt": "youtube", "rd": "reddit", "youtube": "youtube", "reddit": "reddit"}
+ALIASES = {"yt": "youtube", "rd": "reddit", "ig": "instagram", "tw": "x", "x": "x",
+           "youtube": "youtube", "reddit": "reddit", "instagram": "instagram"}
 
 
 def parse_platforms(value: str | None) -> set[str] | None:
