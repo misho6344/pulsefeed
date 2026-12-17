@@ -134,6 +134,8 @@
     }
     stopActiveMedia();
     var playToken = mediaPlayToken;
+    var originalNodes = container.classList && container.classList.contains("media")
+      ? Array.prototype.map.call(container.childNodes, function (node) { return node.cloneNode(true); }) : null;
     trigger.disabled = true;
     trigger.textContent = T.loading;
     loadDashPlayer().then(function (dashjs) {
@@ -153,6 +155,10 @@
       activeMediaStop = function () {
         try { player.reset(); } catch (e) { /* ignore */ }
         if (video.parentNode) video.remove();
+        if (originalNodes && container.isConnected) {
+          container.textContent = "";
+          originalNodes.forEach(function (node) { container.appendChild(node); });
+        }
       };
       video.addEventListener("error", function () {
         var note = el("p", "post-detail-text", T.videoUnavailable);
@@ -269,8 +275,6 @@
         }
         if (redditDash) {
           playRedditDash(media, embed, it.title || "Reddit video", play);
-          var dashStop = activeMediaStop;
-          activeMediaStop = function () { if (dashStop) dashStop(); restoreCard(); };
           return;
         }
         var f = el("iframe");
