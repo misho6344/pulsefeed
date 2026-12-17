@@ -175,10 +175,14 @@
       failed = true;
       cleanup();
       var note = el("div", "video-error", T.videoUnavailable);
-      if (container.classList && container.classList.contains("media")) {
+      var failureParent = video && video.parentNode;
+      cleanup();
+      if (originalNodes) {
         container.textContent = "";
         container.appendChild(note);
-      } else {
+      } else if (failureParent) {
+        failureParent.appendChild(note);
+      } else if (trigger.parentNode) {
         trigger.replaceWith(note);
       }
       trigger.disabled = false;
