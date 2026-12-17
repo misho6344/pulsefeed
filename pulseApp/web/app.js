@@ -11,7 +11,7 @@
       views: "ნახვა", likes: "მოწონება", comments: "კომენტარი", perHour: "/სთ", also: "ასევე",
       newer: "ახალი განახლებები — ჩვენება", warming: "ვაგროვებთ პირველ მონაცემებს — რეიტინგი რამდენიმე წუთში დაიხვეწება.",
       emptyTitle: "ჯერ ცარიელია", emptyBody: "პირველი კადრები ~5 წუთში გამოჩნდება. თუ ცარიელი დარჩა, გადაამოწმე .env (YT_API_KEY) და ტერმინალის ლოგი.",
-      play: "ვიდეოს ჩართვა", viewPost: "პოსტის ნახვა", close: "დახურვა", loadingPost: "კონტენტი იტვირთება…", noArchivedText: "ტექსტი არქივში არ არის შენახული.", openReddit: "Reddit-ზე გახსნა", justNow: "ახლა", m: "წთ", h: "სთ", d: "დღე", ago: "წინ", error: "კავშირის შეცდომა",
+      play: "ვიდეოს ჩართვა", viewPost: "პოსტის ნახვა", close: "დახურვა", loadingPost: "კონტენტი იტვირთება…", noArchivedText: "ტექსტი არქივში არ არის შენახული.", openReddit: "Reddit-ზე გახსნა", justNow: "ახლა", m: "წთ", h: "სთ", d: "დღე", ago: "წინ", error: "კავშირის შეცდომა", videoUnavailable: "ვიდეო ვერ ჩაიტვირთა",
     },
     en: {
       allGenres: "All genres", noLang: "No language", g_news: "News", g_sports: "Sports", g_music: "Music", g_gaming: "Gaming", g_entertainment: "Entertainment", g_comedy: "Comedy", g_tech: "Tech", g_science: "Science", g_education: "Education", g_lifestyle: "Lifestyle", g_animals: "Animals", g_other: "Other",
@@ -22,7 +22,7 @@
       views: "views", likes: "likes", comments: "comments", perHour: "/h", also: "also",
       newer: "New updates — show", warming: "Collecting first data — ranking will sharpen in a few minutes.",
       emptyTitle: "Nothing here yet", emptyBody: "First data appears in ~5 minutes. If it stays empty, check .env (YT_API_KEY) and the terminal log.",
-      play: "Play video", viewPost: "View post", close: "Close", loadingPost: "Loading content…", noArchivedText: "No text was available in the archive.", openReddit: "Open on Reddit", justNow: "now", m: "m", h: "h", d: "d", ago: "ago", error: "Connection error",
+      play: "Play video", viewPost: "View post", close: "Close", loadingPost: "Loading content…", noArchivedText: "No text was available in the archive.", openReddit: "Open on Reddit", justNow: "now", m: "m", h: "h", d: "d", ago: "ago", error: "Connection error", videoUnavailable: "Video could not be loaded",
     },
   };
   var lang = (navigator.language || "en").toLowerCase().indexOf("ka") === 0 ? "ka" : "en";
@@ -96,6 +96,52 @@
     if (ev.target === postDialog) postDialog.close();
   });
 
+  var dashScriptPromise = null;
+  function loadDashPlayer() {
+    if (window.dashjs) return Promise.resolve(window.dashjs);
+    if (!dashScriptPromise) {
+      dashScriptPromise = new Promise(function (resolve, reject) {
+        var script = document.createElement("script");
+        script.src = "https://cdn.dashjs.org/v4.7.4/dash.all.min.js";
+        script.async = true;
+        script.onload = function () {
+          if (window.dashjs) resolve(window.dashjs);
+          else reject(new Error("DASH player unavailable"));
+        };
+        script.onerror = function () { reject(new Error("DASH player could not load")); };
+        document.head.appendChild(script);
+      });
+    }
+    return dashScriptPromise;
+  }
+
+  function playRedditDash(container, mpdUrl, title, trigger) {
+    if (!/^https:\/\/v\.redd\.it\/[A-Za-z0-9_-]+\/DASHPlaylist\.mpd(?:\?.*)?$/.test(mpdUrl || "")) {
+      trigger.textContent = T.error;
+      return;
+    }
+    trigger.disabled = true;
+    trigger.textContent = T.loading;
+    loadDashPlayer().then(function (dashjs) {
+      var video = el("video", "post-detail-video");
+      video.controls = true;
+      video.playsInline = true;
+      video.preload = "none";
+      video.setAttribute("aria-label", title || "Reddit video");
+      trigger.replaceWith(video);
+      var player = dashjs.MediaPlayer().create();
+      player.initialize(video, mpdUrl, true);
+      video.addEventListener("error", function () {
+        var note = el("p", "post-detail-text", T.videoUnavailable);
+        if (video.parentNode) video.parentNode.replaceChild(note, video);
+        try { player.reset(); } catch (e) { /* ignore */ }
+      }, { once: true });
+    }).catch(function () {
+      trigger.disabled = false;
+      trigger.textContent = T.videoUnavailable;
+    });
+  }
+
   function renderRedditDetail(detail) {
     var content = $("post-dialog-content");
     content.textContent = "";
@@ -107,19 +153,27 @@
     }
     var text = el("p", "post-detail-text", detail.body || T.noArchivedText);
     content.appendChild(text);
-    if (detail.type === "video" && detail.embed_url &&
-        detail.embed_url.indexOf("https://www.redditmedia.com/") === 0) {
+    if (detail.type === "video" && detail.embed_url) {
       var play = el("button", "ghost post-detail-play", T.play);
       play.type = "button";
-      play.addEventListener("click", function () {
-        var frame = el("iframe", "post-detail-video");
-        frame.loading = "lazy";
-        frame.src = detail.embed_url;
-        frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
-        frame.referrerPolicy = "strict-origin-when-cross-origin";
-        frame.title = detail.title || "Reddit video";
-        play.replaceWith(frame);
-      }, { once: true });
+      if (detail.embed_url.indexOf("https://v.redd.it/") === 0 && detail.embed_url.indexOf("/DASHPlaylist.mpd") > 0) {
+        play.addEventListener("click", function () {
+          playRedditDash(content, detail.embed_url, detail.title, play);
+        }, { once: true });
+      } else if (detail.embed_url.indexOf("https://www.redditmedia.com/") === 0) {
+        play.addEventListener("click", function () {
+          var frame = el("iframe", "post-detail-video");
+          frame.loading = "lazy";
+          frame.src = detail.embed_url;
+          frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+          frame.referrerPolicy = "strict-origin-when-cross-origin";
+          frame.title = detail.title || "Reddit video";
+          play.replaceWith(frame);
+        }, { once: true });
+      } else {
+        play.disabled = true;
+        play.textContent = T.videoUnavailable;
+      }
       content.appendChild(play);
     }
     var source = safeHref(detail.url);
@@ -173,12 +227,17 @@
     var rank = el("span", "rank", "");
     media.appendChild(rank);
     var embed = it.embed_url;
-    var safeEmbed = (it.platform === "youtube" && typeof embed === "string" && embed.indexOf("https://www.youtube-nocookie.com/embed/") === 0) || (it.platform === "reddit" && typeof embed === "string" && embed.indexOf("https://www.redditmedia.com/") === 0);
+    var redditDash = it.platform === "reddit" && typeof embed === "string" && /^https:\/\/v\.redd\.it\/[A-Za-z0-9_-]+\/DASHPlaylist\.mpd(?:\?.*)?$/.test(embed);
+    var safeEmbed = (it.platform === "youtube" && typeof embed === "string" && embed.indexOf("https://www.youtube-nocookie.com/embed/") === 0) || (it.platform === "reddit" && typeof embed === "string" && (embed.indexOf("https://www.redditmedia.com/") === 0 || redditDash));
     if (safeEmbed) {
       var play = el("button", "play");
       play.type = "button"; play.setAttribute("aria-label", T.play);
       play.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l15 9-15 9z" fill="currentColor"/></svg>';
       play.addEventListener("click", function () {
+        if (redditDash) {
+          playRedditDash(media, embed, it.title || "Reddit video", play);
+          return;
+        }
         var f = el("iframe");
         f.src = embed + (embed.indexOf("?") >= 0 ? "&" : "?") + "autoplay=1&rel=0";
         f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
