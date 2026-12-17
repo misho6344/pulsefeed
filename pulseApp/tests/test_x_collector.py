@@ -107,3 +107,20 @@ def test_metrics_hydration_failure_does_not_remove_rss_post(monkeypatch):
     monkeypatch.setattr(xc, "fetch_with_policy", failed)
     assert asyncio.run(xc.hydrate_metrics(None, [item])) == 0
     assert item.external_id == "123456"
+
+
+def test_fetch_posts_reports_oldest_source_timestamp_beyond_final_age_gate(monkeypatch):
+    from app.collectors import x as xc
+
+    old_feed = _rss(_item("30001", "Wed, 12 Nov 2026 10:00:00 +0000", "Old mirror story"))
+    class Response:
+        headers = {"content-type": "application/rss+xml"}
+        text = old_feed
+    async def fake_fetch(client, url, **kwargs):
+        return Response()
+    monkeypatch.setattr(xc, "fetch_with_policy", fake_fetch)
+    result = asyncio.run(xc.fetch_posts(None, "CivilGe", max_age_days=30, stale_after_days=3, now=NOW))
+    assert result["posts"] == []
+    assert result["fetched"] == 1
+    assert result["newest"] is not None
+    assert result["stale"] is True
