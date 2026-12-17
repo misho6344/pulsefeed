@@ -5,7 +5,9 @@ import asyncio
 import html
 import ipaddress
 import logging
+import socket
 import time
+from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlsplit
 
 from ..http import RATE, FetchError, fetch_with_policy
@@ -135,6 +137,69 @@ def _preview_image_url(value: object) -> str | None:
     except ValueError:
         return None
     return value
+
+
+
+class _PreviewMetaParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.images = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() != "meta":
+            return
+        values = {str(k).lower(): str(v) for k, v in attrs if k and v is not None}
+        key = (values.get("property") or values.get("name") or "").lower()
+        if key in {"og:image", "og:image:url", "twitter:image", "twitter:image:src"}:
+            self.images.append(values.get("content", ""))
+
+
+def _host_is_public(host: str) -> bool:
+    try:
+        answers = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        addresses = {ipaddress.ip_address(row[4][0]) for row in answers}
+        return bool(addresses) and all(addr.is_global for addr in addresses)
+    except (OSError, ValueError):
+        return False
+
+
+def _extract_preview_image_from_html(document: str, page_url: str) -> str | None:
+    from urllib.parse import urljoin
+    parser = _PreviewMetaParser()
+    try:
+        parser.feed(document[:1000000])
+    except Exception:
+        return None
+    for candidate in parser.images:
+        if candidate:
+            image_url = _preview_image_url(urljoin(page_url, candidate))
+            if image_url:
+                return image_url
+    return None
+
+
+async def _fetch_external_preview(client, target: str) -> str | None:
+    try:
+        parts = urlsplit(target)
+        host = (parts.hostname or "").lower()
+        if parts.scheme != "https" or not host or parts.username or parts.password or parts.port not in (None, 443):
+            return None
+        if not await asyncio.to_thread(_host_is_public, host):
+            return None
+        response = await client.get(
+            target,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; PulseFeedPreview/1.0)", "Accept": "text/html"},
+            timeout=5.0,
+            follow_redirects=False,
+        )
+        if response.status_code != 200 or "text/html" not in response.headers.get("content-type", "").lower():
+            return None
+        if len(response.content) > 1000000:
+            return None
+        return _extract_preview_image_from_html(response.text, target)
+    except Exception as exc:
+        log.debug("External preview lookup skipped: %s", type(exc).__name__)
+        return None
 
 
 def _extract_media_metadata(post: dict) -> dict:
@@ -371,10 +436,21 @@ class RedditCollector(BaseCollector):
                             log.info("Reddit media metadata unavailable from archive ID lookup for r/%s: %s", subreddit, batch_exc)
                     except (ValueError, TypeError) as media_exc:
                         log.info("Invalid archive media metadata for r/%s: %s", subreddit, media_exc)
+                    preview_candidates = [
+                        x for x in media_items
+                        if x.type == "post" and not x.thumb_url and has_external_link(x)
+                    ][:3]
+                    for candidate in preview_candidates:
+                        target = raw_by_id.get(candidate.external_id, {}).get("url")
+                        if isinstance(target, str):
+                            image_url = await _fetch_external_preview(self.svc.client, target)
+                            if image_url:
+                                candidate.thumb_url = image_url
+                                enriched += 1
                     if enriched:
-                        log.info("Enriched %d Reddit media items from archive ID lookup for r/%s", enriched, subreddit)
+                        log.info("Enriched %d Reddit media/link previews for r/%s", enriched, subreddit)
                     else:
-                        log.info("Archive ID lookup supplied no usable media metadata for %d items in r/%s", len(media_items), subreddit)
+                        log.info("Archive and page metadata supplied no preview images for %d items in r/%s", len(media_items), subreddit)
                 self.mark(True)
                 if items:
                     res = await asyncio.to_thread(self.svc.ingestor.ingest, items)
