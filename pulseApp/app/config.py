@@ -83,6 +83,7 @@ class Config:
     instagram_poll_s: int = 900
     x_accounts: tuple[str, ...] = ()
     x_poll_s: int = 900
+    x_max_age_days: int = 30             # X-ის პოსტების ასაკის ზღვარი
     social_blocked_words: tuple[str, ...] = DEFAULT_SOCIAL_BLOCKED
 
     # --- რანჟირება
@@ -135,6 +136,7 @@ def load_config(**overrides) -> Config:
         instagram_poll_s=int(g("INSTAGRAM_POLL_S", "900")),
         x_accounts=_csv(g("X_ACCOUNTS", "")),
         x_poll_s=int(g("X_POLL_S", "900")),
+        x_max_age_days=max(1, min(90, int(g("X_MAX_AGE_DAYS", "30")))),
         social_blocked_words=_csv(g("SOCIAL_BLOCKED_WORDS", ",".join(DEFAULT_SOCIAL_BLOCKED))),
         weights=_weights(g("WEIGHTS", "")),
         gravity=float(g("GRAVITY", "1.5")),
