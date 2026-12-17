@@ -57,7 +57,7 @@
     if (s < 86400) return Math.floor(s / 3600) + T.h + " " + T.ago;
     return Math.floor(s / 86400) + T.d + " " + T.ago;
   }
-  var PLATFORM_NAME = { youtube: "YouTube", reddit: "Reddit" };
+  var PLATFORM_NAME = { youtube: "YouTube", reddit: "Reddit", instagram: "Instagram", x: "X" };
 
   // ---------- მდგომარეობა -------------------------------------------
   var prefs = store("pf_prefs") || {};

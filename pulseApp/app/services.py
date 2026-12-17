@@ -54,6 +54,15 @@ class Services:
                 "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, active=1",
                 (region, cfg.yt_discover_s),
             )
+        for platform, accounts in (('instagram', cfg.instagram_accounts), ('x', cfg.x_accounts)):
+            poll = cfg.instagram_poll_s if platform == 'instagram' else cfg.x_poll_s
+            for user in accounts:
+                wanted.add((platform, user))
+                self.db.execute(
+                    "INSERT INTO sources (platform, external_id, kind, poll_interval_s) VALUES (?, ?, 'account', ?) "
+                    "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, active=1",
+                    (platform, user, poll),
+                )
         for r in self.db.query("SELECT id, platform, external_id FROM sources WHERE active=1"):
             if (r["platform"], r["external_id"]) not in wanted:
                 self.db.execute("UPDATE sources SET active=0 WHERE id=?", (r["id"],))
@@ -104,7 +113,9 @@ class Services:
     # ------------------------------------------------------------------
     async def start(self, with_collectors: bool = True) -> None:
         from .collectors.demo import DemoCollector
+        from .collectors.instagram import InstagramCollector
         from .collectors.reddit import RedditCollector
+        from .collectors.x import XCollector
         from .collectors.youtube import YouTubeCollector
 
         self.client = httpx.AsyncClient(follow_redirects=True, headers={"Accept-Encoding": "gzip"})
@@ -114,7 +125,14 @@ class Services:
             asyncio.create_task(self.maintenance_loop(), name="maintenance"),
         ]
         if with_collectors:
-            collectors = [DemoCollector(self)] if self.cfg.demo else [YouTubeCollector(self), RedditCollector(self)]
+            if self.cfg.demo:
+                collectors = [DemoCollector(self)]
+            else:
+                collectors = [YouTubeCollector(self), RedditCollector(self)]
+                if self.cfg.instagram_accounts:
+                    collectors.append(InstagramCollector(self))
+                if self.cfg.x_accounts:
+                    collectors.append(XCollector(self))
             for col in collectors:
                 self.tasks.append(asyncio.create_task(col.run_forever(), name=f"collector-{col.platform}"))
 

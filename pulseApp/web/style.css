@@ -11,6 +11,8 @@
   --bad: #f2716b;
   --yt: #ff5b5b;
   --rd: #ff8a3d;
+  --ig: #e1306c;
+  --x: #e7e9ea;
   --radius: 12px;
   color-scheme: dark;
 }
@@ -27,6 +29,8 @@
   --bad: #b3261e;
   --yt: #d12a2a;
   --rd: #c2570f;
+  --ig: #b3245a;
+  --x: #1d1d1f;
   color-scheme: light;
 }
 
@@ -122,6 +126,8 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px; }
 .badge i { width: 8px; height: 8px; border-radius: 50%; }
 .badge.youtube i { background: var(--yt); }
 .badge.reddit i { background: var(--rd); }
+.badge.instagram i { background: var(--ig); }
+.badge.x i { background: var(--x); }
 .meta a { color: inherit; text-decoration: none; }
 .meta a:hover { text-decoration: underline; }
 .title { margin: 0; font-size: 16px; line-height: 1.3; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
