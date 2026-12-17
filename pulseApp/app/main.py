@@ -155,7 +155,7 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
         return {
             "id": row["id"], "platform": row["platform"], "type": row["type"], "url": row["url"],
             "title": row["title"], "body": row["body"], "author": row["author"], "author_url": row["author_url"],
-            "venue": row["venue"], "thumb_url": row["thumb_url"], "embed_url": row["embed_url"],
+            "venue": row["venue"], "thumb_url": row["thumb_url"], "embed_url": row["embed_url"], "hls_url": row["hls_url"],
             "published_at": row["published_at"], "first_seen_at": row["first_seen_at"],
             "duplicate_of": row["dup_of"], "velocity": row["velocity"], "score": row["score"],
             "snapshots": series,
