@@ -63,7 +63,7 @@ def _published(value: str) -> int | None:
 
 def _description_text(value: str) -> str:
     value = unescape(re.sub(r"<[^>]+>", " ", value or ""))
-    return re.sub(r"\s+", " ", value).strip()[:2000]
+    return re.sub(r"\s+", " ", value).strip()[:12000]
 
 
 def parse_civilge_feed(xml: str, now: int | None = None) -> list[RawItem]:
@@ -97,7 +97,7 @@ def parse_civilge_feed(xml: str, now: int | None = None) -> list[RawItem]:
             continue
         seen.add(key)
         title = _text(node, "title")
-        description = _text(node, "description") or _text(node, "encoded") or _text(node, "summary") or _text(node, "content")
+        description = _text(node, "encoded") or _text(node, "description") or _text(node, "summary") or _text(node, "content")
         body = _description_text(description)
         image_parser = _ImageParser()
         try:
