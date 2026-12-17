@@ -100,7 +100,7 @@ class Ingestor:
         # X post and Civil.ge article become one feed item when their canonical article URL matches.
         if row is None and it.canonical_url:
             row = conn.execute(
-                "SELECT id FROM items WHERE canonical_url=? ORDER BY CASE platform WHEN 'civilge' THEN 0 ELSE 1 END LIMIT 1",
+                "SELECT id, platform, external_id FROM items WHERE canonical_url=? ORDER BY CASE platform WHEN 'civilge' THEN 0 ELSE 1 END LIMIT 1",
                 (safe_url(it.canonical_url),),
             ).fetchone()
         if row:
