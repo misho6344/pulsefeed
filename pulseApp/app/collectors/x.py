@@ -19,6 +19,8 @@ from .social import clean_caption, make_raw, passes_filters, title_from
 log = logging.getLogger("pulsefeed.x")
 RATE_KEY = "x"
 MIN_INTERVAL_S = 3.0
+METRICS_RATE_KEY = "x_metrics"
+MAX_METRIC_HYDRATIONS = 20
 RSS_SOURCES = (
     "https://twiiit.com/{h}/rss",
     "https://shitter.privacy2026.st/{h}/rss",
@@ -150,8 +152,42 @@ async def fetch_posts(client, handle: str, blocked: tuple[str, ...] = (),
             errors.append(f"{url}: {type(exc).__name__}: {exc}")
             log.warning("X RSS source failed for @%s (%s): %s", handle, url, exc)
     if best is not None:
+        await hydrate_metrics(client, best["posts"], on_attempt=on_attempt)
         return best
     raise RuntimeError("; ".join(errors) or f"no RSS source available for @{handle}")
+
+
+
+async def hydrate_metrics(client, items: list[RawItem], on_attempt=None) -> int:
+    """RSS-ით აღმოჩენილ ID-ებზე მეორადად იღებს engagement-ს; პროფილის პინირებული პოსტები არ აღმოაჩენს."""
+    RATE.configure(METRICS_RATE_KEY, 0.5)
+    hydrated = 0
+    for item in items[:MAX_METRIC_HYDRATIONS]:
+        url = f"https://cdn.syndication.twimg.com/tweet-result?id={item.external_id}&token=x"
+        try:
+            response = await fetch_with_policy(
+                client, url, headers={"User-Agent": UA, "Accept": "application/json"},
+                rate_key=METRICS_RATE_KEY, retries=0, timeout=8.0, on_attempt=on_attempt,
+            )
+            data = response.json()
+            if not isinstance(data, dict):
+                continue
+            item.likes = data.get("favorite_count") if isinstance(data.get("favorite_count"), int) else item.likes
+            replies = data.get("reply_count", data.get("conversation_count"))
+            item.comments = replies if isinstance(replies, int) else item.comments
+            retweets = data.get("retweet_count")
+            item.shares = retweets if isinstance(retweets, int) else item.shares
+            views = data.get("views")
+            if isinstance(views, dict):
+                views = views.get("count")
+            if isinstance(views, str) and views.isdigit():
+                views = int(views)
+            item.views = views if isinstance(views, int) else item.views
+            if any(value is not None for value in (item.likes, item.comments, item.shares, item.views)):
+                hydrated += 1
+        except Exception as exc:
+            log.debug("X metrics unavailable for tweet %s: %s", item.external_id, type(exc).__name__)
+    return hydrated
 
 
 async def collect(handles: tuple[str, ...] | list[str], fetch_one):
