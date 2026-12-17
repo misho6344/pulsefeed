@@ -56,18 +56,6 @@ def _dt(raw: str | None) -> datetime | None:
     return value.astimezone(timezone.utc)
 
 
-def _canonical(url: str | None) -> str | None:
-    value = safe_url(url)
-    if not value:
-        return None
-    parts = urlsplit(value)
-    host = (parts.hostname or "").lower()
-    if host not in {"civil.ge", "www.civil.ge"}:
-        return None
-    path = parts.path.rstrip("/")
-    return urlunsplit(("https", "civil.ge", path, "", ""))
-
-
 def parse_rss_items(xml: str, handle: str, blocked: tuple[str, ...] = (),
                     max_age_days: int = 30, now: datetime | None = None) -> list[RawItem]:
     """RSS item-ების დეტერმინისტული პარსინგი; თარიღის გარეშე/მომავლის ელემენტები იფილტრება."""
