@@ -43,6 +43,19 @@ def _type(d: dict) -> str:
     return "post"
 
 
+def _reddit_dash_url(target: object) -> str | None:
+    """Reddit-ის საკუთარ ვიდეოჰოსტზე აბრუნებს DASH manifest-ს; სხვა დომენს არ ენდობა."""
+    if not isinstance(target, str):
+        return None
+    parts = urlsplit(target)
+    video_id = parts.path.strip("/").split("/", 1)[0]
+    if parts.scheme != "https" or parts.netloc.lower() != "v.redd.it":
+        return None
+    if not video_id or not all(ch.isalnum() or ch in "_-" for ch in video_id):
+        return None
+    return f"https://v.redd.it/{video_id}/DASHPlaylist.mpd"
+
+
 def parse_archive_posts(payload: dict) -> list[RawItem]:
     """Arctic Shift /api/posts/search პასუხის data მასივს RawItem-ებად გარდაქმნის."""
     rows = payload.get("data") or []
@@ -85,13 +98,9 @@ def parse_archive_posts(payload: dict) -> list[RawItem]:
             venue=f"r/{subreddit}" if subreddit else None,
             thumb_url=(d.get("url") if _type(d) == "photo" and isinstance(d.get("url"), str) and d.get("url").startswith("https://") else None),
             embed_url=(
-                f"{d.get('url').rstrip('/')}/DASHPlaylist.mpd"
-                if _type(d) == "video"
-                and isinstance(d.get("url"), str)
-                and urlsplit(d["url"]).scheme == "https"
-                and urlsplit(d["url"]).netloc.lower() == "v.redd.it"
-                else (f"https://www.redditmedia.com/r/{subreddit}/comments/{pid}/?embed=true&autoplay=false"
-                      if _type(d) == "video" and subreddit else None)
+                _reddit_dash_url(d.get("url"))
+                or (f"https://www.redditmedia.com/r/{subreddit}/comments/{pid}/?embed=true&autoplay=false"
+                    if _type(d) == "video" and subreddit else None)
             ),
             is_nsfw=bool(d.get("over_18")),
             likes=d.get("score"),
