@@ -277,14 +277,14 @@ class RedditCollector(BaseCollector):
                 # The archive search endpoint exposes only discovery fields. Try its
                 # ID lookup for richer stored records in one batch; this is same-provider,
                 # no-auth enrichment and safely degrades when media fields are absent.
-                media_items = [x for x in items if x.type in ("video", "photo")]
+                media_items = [x for x in items if x.type in ("video", "photo", "post")]
                 if media_items:
                     enriched = 0
                     try:
                         media_resp = await fetch_with_policy(
                             self.svc.client,
                             f"{BASE}/api/posts/ids",
-                            params={"ids": ",".join(x.external_id for x in media_items[:10])},
+                            params={"ids": ",".join(x.external_id for x in media_items[:25])},
                             headers=request_headers,
                             rate_key=RATE_KEY, on_attempt=self.count_request,
                             retries=0, timeout=15.0,
