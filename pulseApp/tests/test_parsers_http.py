@@ -5,7 +5,7 @@ import asyncio
 import httpx
 import pytest
 
-from app.collectors.reddit import parse_archive_posts
+from app.collectors.reddit import enrich_from_post_records, parse_archive_posts
 from app.collectors.youtube import parse_videos
 from app.http import RATE, FetchError, fetch_with_policy
 from app.models import guess_lang, safe_url
@@ -106,6 +106,22 @@ def test_reddit_external_youtube_link_is_a_playable_video():
     assert items[0].type == "video"
     assert items[0].embed_url == "https://www.youtube-nocookie.com/embed/WajIT2sCCTU"
     assert items[0].thumb_url == "https://i.ytimg.com/vi/WajIT2sCCTU/hqdefault.jpg"
+
+
+
+def test_reddit_link_post_uses_archived_preview_thumbnail():
+    items = parse_archive_posts({"data": [{
+        "id": "science123", "title": "Science article", "selftext": "",
+        "author": "researcher", "subreddit": "science", "created_utc": 1781604000,
+        "post_hint": "link", "url": "https://example.org/research/article",
+    }]})
+    assert len(items) == 1 and items[0].type == "post" and items[0].thumb_url is None
+    count = enrich_from_post_records(items, {"data": [{
+        "id": "science123", "post_hint": "link",
+        "thumbnail": "https://b.thumbs.redditmedia.com/science-preview.jpg",
+    }]})
+    assert count == 1
+    assert items[0].thumb_url == "https://b.thumbs.redditmedia.com/science-preview.jpg"
 
 
 def test_reddit_video_waits_for_signed_media_metadata():
