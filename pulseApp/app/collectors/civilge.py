@@ -149,6 +149,8 @@ class CivilGeCollector(BaseCollector):
                 result = await asyncio.to_thread(self.svc.ingestor.ingest, items)
                 self.status.items_total += result.new
             newest = items[0].published_at if items else 0
+            if newest:
+                await asyncio.to_thread(self.svc.db.set_meta, "civilge_feed_newest", str(newest))
             self.status.extra = {"feed_url": FEED_URL, "fetched": len(items), "newest": newest}
             self.mark(True)
             return len(items)
