@@ -109,6 +109,31 @@
     }
   }
   postDialog.addEventListener("close", stopActiveMedia);
+  function createYouTubePlayer(embedUrl, title, extraClass) {
+    var wrap = el("div", "youtube-player-wrap" + (extraClass ? " " + extraClass : ""));
+    var frame = el("iframe", "youtube-player-frame");
+    frame.src = embedUrl + (embedUrl.indexOf("?") >= 0 ? "&" : "?") + "autoplay=1&rel=0&playsinline=1";
+    frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+    frame.allowFullscreen = true;
+    frame.setAttribute("allowfullscreen", "");
+    frame.referrerPolicy = "strict-origin-when-cross-origin";
+    frame.title = title || "YouTube video";
+    wrap.appendChild(frame);
+    var fullscreen = el("button", "youtube-fullscreen", "⛶");
+    fullscreen.type = "button";
+    fullscreen.setAttribute("aria-label", "Fullscreen");
+    fullscreen.title = "Fullscreen";
+    fullscreen.addEventListener("click", function () {
+      var target = wrap.requestFullscreen ? wrap : frame;
+      if (target && target.requestFullscreen) {
+        var result = target.requestFullscreen();
+        if (result && typeof result.catch === "function") result.catch(function () {});
+      }
+    });
+    wrap.appendChild(fullscreen);
+    return { element: wrap, frame: frame };
+  }
+
   function loadDashPlayer() {
     if (window.dashjs) return Promise.resolve(window.dashjs);
     if (!dashScriptPromise) {
@@ -247,15 +272,10 @@
       play.type = "button";
       if (detail.embed_url && /^https:\/\/www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]{11}$/.test(detail.embed_url)) {
         play.addEventListener("click", function () {
-          var frame = el("iframe", "post-detail-video");
-          frame.loading = "lazy";
           stopActiveMedia();
-          frame.src = detail.embed_url + "?autoplay=1&rel=0";
-          frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
-          frame.referrerPolicy = "strict-origin-when-cross-origin";
-          frame.title = detail.title || "YouTube video";
-          play.replaceWith(frame);
-          activeMediaStop = function () { frame.src = "about:blank"; frame.remove(); };
+          var ytPlayer = createYouTubePlayer(detail.embed_url, detail.title, "post-detail-video");
+          play.replaceWith(ytPlayer.element);
+          activeMediaStop = function () { ytPlayer.frame.src = "about:blank"; ytPlayer.element.remove(); };
         }, { once: true });
       } else if ((detail.embed_url && detail.embed_url.indexOf("https://v.redd.it/") === 0 && detail.embed_url.indexOf("/DASHPlaylist.mpd") > 0) || (detail.hls_url && detail.hls_url.indexOf("https://v.redd.it/") === 0 && detail.hls_url.indexOf("/HLSPlaylist.m3u8") > 0)) {
         play.addEventListener("click", function () {
@@ -350,15 +370,11 @@
           playRedditDash(media, embed, it.hls_url, it.title || "Reddit video", play);
           return;
         }
-        var f = el("iframe");
-        f.src = embed + (embed.indexOf("?") >= 0 ? "&" : "?") + "autoplay=1&rel=0";
-        f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
-        f.referrerPolicy = "strict-origin-when-cross-origin";
-        f.title = it.title || "video";
+        var ytPlayer = createYouTubePlayer(embed, it.title || "YouTube video", "");
         media.textContent = "";
-        media.appendChild(f);
+        media.appendChild(ytPlayer.element);
         if (token === mediaPlayToken) {
-          activeMediaStop = function () { f.src = "about:blank"; restoreCard(); };
+          activeMediaStop = function () { ytPlayer.frame.src = "about:blank"; restoreCard(); };
         }
       });
       media.appendChild(play);
