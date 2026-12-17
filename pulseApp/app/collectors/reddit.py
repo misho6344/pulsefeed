@@ -365,7 +365,7 @@ class RedditCollector(BaseCollector):
                         "limit": 25 if is_georgia_source else 10,
                         "after": now - (3 * 86400 if is_georgia_source else 86400),
                     }
-                    log.warning("Arctic Shift query timed out for r/%s; retrying with limit=10 and 24h window", subreddit)
+                    log.warning("Arctic Shift query timed out for r/%s; retrying with limit=%s and %s-day window", subreddit, fallback_params["limit"], 3 if is_georgia_source else 1)
                     resp = await fetch_with_policy(
                         self.svc.client, f"{BASE}/api/posts/search",
                         params=fallback_params, headers=request_headers,
