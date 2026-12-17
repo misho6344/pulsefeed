@@ -96,7 +96,9 @@ async def fetch_with_policy(
                 on_attempt(str(resp.status_code))
             if resp.status_code in (200, 304):
                 return resp
-            last_status, last_msg = resp.status_code, f"http {resp.status_code}"
+            detail = " ".join((resp.text or "").split())[:300] if resp.status_code == 422 else ""
+            last_status = resp.status_code
+            last_msg = f"http {resp.status_code}" + (f": {detail}" if detail else "")
             if resp.status_code == 429 or resp.status_code >= 500:
                 delay = _retry_after(resp) or backoff * (2 ** attempt)
             else:
