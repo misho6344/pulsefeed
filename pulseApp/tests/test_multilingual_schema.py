@@ -14,7 +14,7 @@ def test_multilingual_schema_has_source_and_item_metadata(tmp_path):
         item_cols = {r["name"] for r in db.query("PRAGMA table_info(items)")}
         assert {"slug", "name", "feed_url", "lang", "reliability", "rights", "enabled",
                 "last_modified", "last_fetch_at", "error_count"} <= source_cols
-        assert {"source_id", "lang_detected", "fetched_at", "cluster_id"} <= item_cols
+        assert {"source_id", "lang_detected", "fetched_at", "cluster_id", "simhash"} <= item_cols
         assert db.one("SELECT name FROM sqlite_master WHERE type='table' AND name='clusters'")
         assert db.one("SELECT name FROM sqlite_master WHERE type='table' AND name='fetch_log'")
         assert db.one("SELECT name FROM sqlite_master WHERE type='table' AND name='quota_usage'")
@@ -90,8 +90,8 @@ def test_legacy_database_is_upgraded_with_real_foreign_keys(tmp_path):
         );
         INSERT INTO sources(platform, external_id, kind, poll_interval_s)
           VALUES('reddit','worldnews/hot','subreddit',600);
-        INSERT INTO items(platform, external_id, url, type, published_at, first_seen_at)
-          VALUES('reddit','legacy-1','https://example.com/legacy-1','post',100,100);
+        INSERT INTO items(platform, external_id, url, type, published_at, first_seen_at, content_hash)
+          VALUES('reddit','legacy-1','https://example.com/legacy-1','post',100,100,123);
         INSERT INTO items(platform, external_id, url, type, published_at, first_seen_at, dup_of)
           VALUES('youtube','legacy-2','https://example.com/legacy-2','video',110,110,1);
         INSERT INTO items(platform, external_id, url, type, published_at, first_seen_at, dup_of)
@@ -103,6 +103,7 @@ def test_legacy_database_is_upgraded_with_real_foreign_keys(tmp_path):
     try:
         row = db.one("SELECT * FROM items WHERE external_id='legacy-1'")
         assert row is not None
+        assert row["simhash"] == 123
         fk_cols = {r["from"] for r in db.query("PRAGMA foreign_key_list(items)")}
         assert {"source_id", "cluster_id"} <= fk_cols
         migrated = db.query("SELECT id,platform,dup_of,cluster_id FROM items WHERE id IN (1,2,3) ORDER BY id")
