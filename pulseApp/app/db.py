@@ -206,6 +206,7 @@ class DB:
             for name, declaration in source_additions.items():
                 if name not in source_cols:
                     self.conn.execute(f"ALTER TABLE sources ADD COLUMN {name} {declaration}")
+            self.conn.execute("UPDATE sources SET interval_s=poll_interval_s WHERE interval_s=900 AND poll_interval_s<>900")
             self.conn.execute(
                 "UPDATE sources SET slug=COALESCE(slug, platform || ':' || external_id), "
                 "name=COALESCE(name, external_id), enabled=active"
