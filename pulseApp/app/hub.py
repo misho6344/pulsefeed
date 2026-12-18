@@ -67,10 +67,16 @@ class Hub:
         if skip != "type" and itype and member.get("type") != itype:
             return False
         if skip != "lang" and lang:
-            # A clustered story can contain members in different languages.
-            # Match the selected member itself; never inherit a sibling source's language.
-            member_lang = (member.get("lang") or "none").split("-", 1)[0].lower()
-            if lang != member_lang:
+            # Match each clustered member on its own language. RSS/X source-only
+            # aggregates retain publisher-language matching for legacy feed records.
+            languages = {(member.get("lang") or "none").split("-", 1)[0].lower()}
+            if member.get("_primary") and platform in {"rss", "x"}:
+                languages.update(
+                    (source.get("lang") or "none").split("-", 1)[0].lower()
+                    for source in entry.get("sources", [])
+                )
+            requested_lang = lang.split("-", 1)[0].lower()
+            if requested_lang not in languages:
                 return False
         if skip != "genre" and genre and member.get("genre") != genre:
             return False
