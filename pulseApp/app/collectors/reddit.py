@@ -481,9 +481,15 @@ class RedditCollector(BaseCollector):
                     1 for item in items
                     if (item.lang or "").split("-", 1)[0].lower() == "ka"
                 )
+                recent_items = [item for item in items if item.published_at >= now - 86400]
+                georgian_recent = sum(
+                    1 for item in recent_items
+                    if (item.lang or "").split("-", 1)[0].lower() == "ka"
+                )
                 log.info(
-                    "Reddit r/%s fetched=%d lang_ka=%d new=%d updated=%d duplicates=%d skipped=%d",
-                    subreddit, len(items), georgian_items,
+                    "Reddit r/%s fetched=%d fetched_24h=%d lang_ka=%d lang_ka_24h=%d "
+                    "new=%d updated=%d duplicates=%d skipped=%d",
+                    subreddit, len(items), len(recent_items), georgian_items, georgian_recent,
                     ingest_result.new if ingest_result else 0,
                     ingest_result.updated if ingest_result else 0,
                     ingest_result.duplicates if ingest_result else 0,
