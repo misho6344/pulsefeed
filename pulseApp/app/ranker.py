@@ -161,6 +161,9 @@ class Ranker:
         hot = sorted((card for card in cards if card["published_at"] >= now - 72 * 3600),
                      key=lambda card: card["score"], reverse=True)[:self.cfg.board_size]
         latest = sorted(cards, key=lambda card: card["published_at"], reverse=True)[:self.cfg.board_size]
+        self._track_latency(Boards(hot=hot), now)
+        self.metrics.gauge("board_size_hot", len(hot))
+        self.metrics.gauge("board_size_day", len(latest))
         return Boards(hot=hot, day=legacy.day, latest=latest, provisional=legacy.provisional)
 
     # ------------------------------------------------------------------
