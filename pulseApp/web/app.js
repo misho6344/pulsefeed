@@ -4,7 +4,7 @@
   var I18N = {
     ka: {
       allGenres: "ყველა ჟანრი", noLang: "ენის გარეშე", g_news: "ახალი ამბები", g_sports: "სპორტი", g_music: "მუსიკა", g_gaming: "გეიმინგი", g_entertainment: "გასართობი", g_comedy: "იუმორი", g_tech: "ტექნოლოგიები", g_science: "მეცნიერება", g_education: "განათლება", g_lifestyle: "ცხოვრების სტილი", g_animals: "ცხოველები", g_other: "სხვა",
-      skip: "გადასვლა კონტენტზე", theme: "თემა", hot: "ცხელი", day: "უახლესი", pause: "პაუზა", resume: "გაგრძელება",
+      skip: "გადასვლა კონტენტზე", theme: "თემა", hot: "ტრენდული", day: "უახლესი", pause: "პაუზა", resume: "გაგრძელება",
       allTypes: "ყველა ტიპი", video: "ვიდეო", photo: "ფოტო", post: "პოსტი", text: "ტექსტი", allLangs: "ყველა ენა",
       footer: "კონტენტი ეკუთვნის შესაბამის ავტორებს. ტრეკინგი, cookie და ანალიტიკა არ გამოიყენება.",
       noMatch: "ამ ფილტრებით არაფერი მოიძებნა", noMatchHint: "სცადე სხვა ჟანრი/ენა ან გასუფთავე ფილტრები.", reset: "ფილტრების გასუფთავება", updating: "განახლება…", loading: "იტვირთება…", shown: "ფიდში", updated: "ბოლო განახლება", next: "შემდეგი", inDb: "ბოლო 24 სთ-ში", items: "ელემენტი", quota: "კვოტა", rankedAt: "რეიტინგი", live: "პირდაპირ", paused: "შეჩერებულია", reconnecting: "ვუკავშირდები…",
@@ -15,7 +15,7 @@
     },
     en: {
       allGenres: "All genres", noLang: "No language", g_news: "News", g_sports: "Sports", g_music: "Music", g_gaming: "Gaming", g_entertainment: "Entertainment", g_comedy: "Comedy", g_tech: "Tech", g_science: "Science", g_education: "Education", g_lifestyle: "Lifestyle", g_animals: "Animals", g_other: "Other",
-      skip: "Skip to content", theme: "Theme", hot: "Hot", day: "Latest", pause: "Pause", resume: "Resume",
+      skip: "Skip to content", theme: "Theme", hot: "Trending", day: "Latest", pause: "Pause", resume: "Resume",
       allTypes: "All types", video: "Video", photo: "Photo", post: "Post", text: "Text", allLangs: "All languages",
       footer: "Content belongs to its respective authors. No tracking, cookies or analytics.",
       noMatch: "Nothing matches these filters", noMatchHint: "Try another genre/language or clear the filters.", reset: "Clear filters", updating: "Updating…", loading: "Loading…", shown: "In feed", updated: "Last update", next: "next", inDb: "last 24h", items: "items", quota: "quota", rankedAt: "ranking", live: "Live", paused: "Paused", reconnecting: "Reconnecting…",
