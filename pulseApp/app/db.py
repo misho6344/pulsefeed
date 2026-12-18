@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable, Iterator
@@ -262,6 +263,39 @@ class DB:
                 WHEN NEW.rights NOT IN ('full_ok','excerpt','summary_only')
                 BEGIN SELECT RAISE(ABORT, 'invalid source rights'); END;
             """)
+            # Convert legacy cross-platform dup_of groups into story clusters.
+            legacy_roots = self.conn.execute(
+                "SELECT DISTINCT root.id,root.platform,root.title,root.body,root.canonical_url,root.url,"
+                "root.lang_detected,root.lang,root.genre,root.thumb_url,root.published_at,root.cluster_id "
+                "FROM items child JOIN items root ON root.id=child.dup_of "
+                "WHERE child.platform<>root.platform"
+            ).fetchall()
+            for root in legacy_roots:
+                cluster_id = root["cluster_id"]
+                if cluster_id is None:
+                    cur = self.conn.execute(
+                        "INSERT INTO clusters(created_at,updated_at,title,summary,canonical_url,lang,genre,image_url,"
+                        "last_seen_at,primary_item_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        (root["published_at"], int(time.time()), root["title"], root["body"],
+                         root["canonical_url"] or root["url"], root["lang_detected"] or root["lang"],
+                         root["genre"], root["thumb_url"], root["published_at"], root["id"]),
+                    )
+                    cluster_id = int(cur.lastrowid)
+                self.conn.execute(
+                    "UPDATE items SET cluster_id=? WHERE id=? OR dup_of=?",
+                    (cluster_id, root["id"], root["id"]),
+                )
+                self.conn.execute(
+                    "UPDATE items SET dup_of=NULL WHERE dup_of=? AND platform<>?",
+                    (root["id"], root["platform"]),
+                )
+                source_count = self.conn.execute(
+                    "SELECT COUNT(DISTINCT platform) FROM items WHERE cluster_id=?", (cluster_id,)
+                ).fetchone()[0]
+                self.conn.execute(
+                    "UPDATE clusters SET source_count=? WHERE id=?", (source_count, cluster_id)
+                )
+
             violations = self.conn.execute("PRAGMA foreign_key_check").fetchall()
             if violations:
                 raise sqlite3.IntegrityError(f"foreign key check failed: {len(violations)} violation(s)")
