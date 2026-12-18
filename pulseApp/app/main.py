@@ -200,7 +200,7 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
     async def item(item_id: int, response: Response):
         def load():
             row = svc.db.one(
-                "SELECT i.*, sc.velocity, sc.score, sc.z, src.name AS source_name, "
+                "SELECT i.*, sc.velocity, sc.score, sc.z, "
                 "CASE WHEN i.venue='Civil.ge RSS' THEN 'Civil.ge' ELSE src.name END AS source_name, "
                 "src.lang AS source_lang, CASE WHEN src.rights IS NOT NULL THEN src.rights "
                 "WHEN i.venue='Civil.ge RSS' OR i.external_id LIKE 'civilge:%' THEN 'excerpt' ELSE 'full_ok' END AS rights "
@@ -253,7 +253,10 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
     async def platforms_status():
         now = int(time.time())
         counts = await asyncio.to_thread(
-            svc.db.query, "SELECT platform, COUNT(*) c FROM items WHERE first_seen_at>=? GROUP BY platform", (now - 86400,)
+            svc.db.query, "SELECT CASE WHEN platform='x' AND (venue='Civil.ge RSS' OR external_id LIKE 'civilge:%') "
+            "THEN 'rss' ELSE platform END AS platform, COUNT(*) c FROM items WHERE first_seen_at>=? "
+            "GROUP BY CASE WHEN platform='x' AND (venue='Civil.ge RSS' OR external_id LIKE 'civilge:%') "
+            "THEN 'rss' ELSE platform END", (now - 86400,)
         )
         per_platform = {r["platform"]: r["c"] for r in counts}
         top20: dict[str, int] = {}
