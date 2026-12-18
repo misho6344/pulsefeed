@@ -9,6 +9,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
+from .storage import R2SQLiteBackup
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
   id INTEGER PRIMARY KEY,
@@ -153,9 +155,14 @@ def to_unsigned64(v: int) -> int:
 
 class DB:
     def __init__(self, path: str):
-        if path != ":memory:":
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
+        self.backup_store = None
+        if path != ":memory:":
+            database_path = Path(path)
+            database_path.parent.mkdir(parents=True, exist_ok=True)
+            self.backup_store = R2SQLiteBackup.from_env()
+            if self.backup_store is not None:
+                self.backup_store.restore_if_missing(database_path)
         self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=30)
         self.conn.row_factory = sqlite3.Row
         with self.lock:
@@ -373,6 +380,20 @@ class DB:
             "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             (key, value),
         )
+
+    @property
+    def backup_enabled(self) -> bool:
+        return self.backup_store is not None
+
+    @property
+    def backup_interval_s(self) -> int:
+        return self.backup_store.interval_s if self.backup_store is not None else 300
+
+    def backup_remote(self) -> int:
+        """Write a consistent snapshot to R2; no-op when remote backups are disabled."""
+        if self.backup_store is None:
+            return 0
+        return self.backup_store.upload_snapshot(self.conn, self.lock)
 
     def close(self) -> None:
         with self.lock:
