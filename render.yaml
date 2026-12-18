@@ -18,6 +18,9 @@ services:
       - key: TRUST_PROXY
         value: "1"
       - key: YT_API_KEY
-        sync: false            # Render გკითხავს გასაღებს; თუ ცარიელი დატოვე, გამოიყენება pulseApp/.env
+        sync: false            # შეიყვანე Render Environment-ში; რეალური გასაღები Git-ში არ შეინახო
       - key: YT_DAILY_BUDGET
-        value: "8000"          # ბაზა რესტარტზე ნულდება, ამიტომ გარანტიისთვის 10 000-ზე დაბალია
+        value: "8000"
+      - key: PULSEFEED_REFRESH_SECRET
+        sync: false            # იგივე მნიშვნელობა დაამატე GitHub repository secret-შიც
+    # SQLite-სთვის Render Free საკმარისი არ არის: persistent disk-ისთვის ფასიანი გეგმაა საჭირო.
