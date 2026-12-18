@@ -208,5 +208,85 @@
     "interval_s": 900,
     "rights": "excerpt",
     "enabled": true
+  },
+  {
+    "slug": "amerikiskhma-science-tech",
+    "name": "ამერიკის ხმა — მეცნიერება და ტექნოლოგია",
+    "feed_url": "https://www.amerikiskhma.com/api/ztjyql-vomx-tpek_uq",
+    "lang": "ka",
+    "reliability": 0.9,
+    "interval_s": 1800,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "amerikiskhma-health",
+    "name": "ამერიკის ხმა — ჯანმრთელობა",
+    "feed_url": "https://www.amerikiskhma.com/api/zpjy_l-vomx-tpe__u_",
+    "lang": "ka",
+    "reliability": 0.9,
+    "interval_s": 1800,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "amerikiskhma-environment",
+    "name": "ამერიკის ხმა — გარემო",
+    "feed_url": "https://www.amerikiskhma.com/api/zqjyil-vomx-tpei_uo",
+    "lang": "ka",
+    "reliability": 0.9,
+    "interval_s": 1800,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "amerikiskhma-culture",
+    "name": "ამერიკის ხმა — ხელოვნება და გართობა",
+    "feed_url": "https://www.amerikiskhma.com/api/zjgy_l-vomx-tpebmuv",
+    "lang": "ka",
+    "reliability": 0.9,
+    "interval_s": 1800,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "amerikiskhma-sports",
+    "name": "ამერიკის ხმა — სპორტი",
+    "feed_url": "https://www.amerikiskhma.com/api/ziriqml-vomx-tpemtmqy",
+    "lang": "ka",
+    "reliability": 0.9,
+    "interval_s": 1800,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "radiotavisupleba-politics",
+    "name": "რადიო თავისუფლება — პოლიტიკა",
+    "feed_url": "https://www.radiotavisupleba.ge/api/zpvpil-vomx-tpe_qyp",
+    "lang": "ka",
+    "reliability": 0.9,
+    "interval_s": 1800,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "radiotavisupleba-society",
+    "name": "რადიო თავისუფლება — საზოგადოება",
+    "feed_url": "https://www.radiotavisupleba.ge/api/zuvprl-vomx-tpegqyq",
+    "lang": "ka",
+    "reliability": 0.9,
+    "interval_s": 1800,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "radiotavisupleba-economy",
+    "name": "რადიო თავისუფლება — ეკონომიკა",
+    "feed_url": "https://www.radiotavisupleba.ge/api/zyvp_l-vomx-tpetqyy",
+    "lang": "ka",
+    "reliability": 0.9,
+    "interval_s": 1800,
+    "rights": "excerpt",
+    "enabled": true
   }
 ]
