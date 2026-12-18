@@ -4,78 +4,131 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f4f6f5">
 <title>PulseFeed</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2312161c'/%3E%3Cpath d='M4 17h6l3-9 5 17 3-8h7' fill='none' stroke='%232dd4bf' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23121a19'/%3E%3Cpath d='M4 17h6l3-9 5 17 3-8h7' fill='none' stroke='%232dd4bf' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<a class="skip" href="#feed" data-i18n="skip">გადასვლა კონტენტზე</a>
+<a class="skip" href="#feed" data-i18n="skip">კონტენტზე გადასვლა</a>
 
 <header class="top">
   <div class="bar">
-    <h1 class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 17h6l3-9 5 17 3-8h7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>PulseFeed</h1>
+    <h1 class="logo">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 17h6l3-9 5 17 3-8h7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>PulseFeed</span>
+    </h1>
 
-    <div class="seg" role="group" aria-label="board" id="boards">
-      <button type="button" data-board="hot" aria-pressed="true" data-i18n="hot">ცხელი</button>
+    <nav class="seg" role="group" aria-label="Feed view" id="boards">
+      <button type="button" data-board="hot" aria-pressed="true" data-i18n="hot">ტრენდული</button>
       <button type="button" data-board="day" aria-pressed="false" data-i18n="day">დღის ტოპი</button>
-    </div>
+    </nav>
 
-    <div class="chips" role="group" aria-label="platforms" id="chips">
-      <button type="button" class="chip" data-platform="youtube" aria-pressed="false"><i class="dot"></i>YouTube</button>
-      <button type="button" class="chip" data-platform="reddit" aria-pressed="false"><i class="dot"></i>Reddit</button>
-      <button type="button" class="chip" data-platform="instagram" aria-pressed="false"><i class="dot"></i>Instagram</button>
-      <button type="button" class="chip" data-platform="x" aria-pressed="false"><i class="dot"></i>X</button>
-    </div>
-
-    <div class="tools">
-      <select id="type" aria-label="type">
-        <option value="" data-i18n="allTypes">ყველა ტიპი</option>
-        <option value="video" data-i18n="video">ვიდეო</option>
-        <option value="photo" data-i18n="photo">ფოტო</option>
-        <option value="post" data-i18n="post">პოსტი</option>
-        <option value="text" data-i18n="text">ტექსტი</option>
-      </select>
-      <select id="genre" aria-label="genre">
-        <option value="" data-i18n="allGenres">ყველა ჟანრი</option>
-        <option value="news" data-i18n="g_news">ახალი ამბები</option>
-        <option value="sports" data-i18n="g_sports">სპორტი</option>
-        <option value="music" data-i18n="g_music">მუსიკა</option>
-        <option value="gaming" data-i18n="g_gaming">გეიმინგი</option>
-        <option value="entertainment" data-i18n="g_entertainment">გასართობი</option>
-        <option value="comedy" data-i18n="g_comedy">იუმორი</option>
-        <option value="tech" data-i18n="g_tech">ტექნოლოგიები</option>
-        <option value="science" data-i18n="g_science">მეცნიერება</option>
-        <option value="business" data-i18n="g_business">ბიზნესი</option>
-        <option value="education" data-i18n="g_education">განათლება</option>
-        <option value="lifestyle" data-i18n="g_lifestyle">ცხოვრების სტილი</option>
-        <option value="animals" data-i18n="g_animals">ცხოველები</option>
-        <option value="other" data-i18n="g_other">სხვა</option>
-      </select>
-      <select id="lang" aria-label="language">
-        <option value="" data-i18n="allLangs">ყველა ენა</option>
-        <option value="ka">ქართული</option>
-        <option value="en">English</option>
-        <option value="ru">Русский</option>
-        <option value="none" data-i18n="noLang">ენის გარეშე</option>
-      </select>
-      <button type="button" id="pause" class="ghost" aria-pressed="false" data-i18n="pause">პაუზა</button>
-      <button type="button" id="theme" class="ghost" data-i18n="theme">თემა</button>
-      <span class="live" id="live" role="status" title=""><i class="dot"></i><span id="liveText">…</span></span>
+    <div class="top-actions">
+      <button type="button" id="pause" class="ghost pause-button" aria-pressed="false" data-i18n="pause">პაუზა</button>
+      <button type="button" id="theme" class="ghost theme-button" data-i18n="theme" aria-label="Change theme">თემა</button>
+      <span class="live" id="live" role="status" title="">
+        <i class="dot"></i><span id="liveText">…</span>
+      </span>
     </div>
   </div>
 </header>
-
-<div class="statusbar" id="statusbar" role="status" aria-live="off"></div>
 
 <div class="banner-wrap" aria-live="polite">
   <button type="button" id="banner" class="banner" hidden></button>
 </div>
 
-<main id="feed-wrap">
-  <p id="note" class="note" hidden></p>
-  <div id="feed" class="grid" tabindex="-1"></div>
-  <div id="empty" class="empty" hidden></div>
-  <div id="sentinel" aria-hidden="true"></div>
+<main id="feed-wrap" class="app-shell">
+  <aside class="sidebar" aria-label="Feed filters">
+    <div class="sidebar-card">
+      <div class="sidebar-heading">
+        <span class="eyebrow" data-i18n="sidebarEyebrow">შენი არჩევანი</span>
+        <h2 data-i18n="sidebarTitle">მოარგე ფიდი</h2>
+        <p data-i18n="sidebarHint">აირჩიე წყაროები და თემები, რომლებიც გაინტერესებს.</p>
+      </div>
+
+      <section class="sidebar-section" aria-labelledby="platforms-heading">
+        <div class="section-heading">
+          <h3 id="platforms-heading" data-i18n="platformsTitle">პლატფორმები</h3>
+          <span class="section-caption" data-i18n="multiSelect">რამდენიმე არჩევა შეიძლება</span>
+        </div>
+        <div class="chips" role="group" aria-label="Platforms" id="chips">
+          <button type="button" class="chip" data-platform="youtube" aria-pressed="false"><i class="dot"></i><span>YouTube</span></button>
+          <button type="button" class="chip" data-platform="reddit" aria-pressed="false"><i class="dot"></i><span>Reddit</span></button>
+          <button type="button" class="chip" data-platform="instagram" aria-pressed="false"><i class="dot"></i><span>Instagram</span></button>
+          <button type="button" class="chip" data-platform="x" aria-pressed="false"><i class="dot"></i><span>X</span></button>
+        </div>
+      </section>
+
+      <section class="sidebar-section filters-section" aria-labelledby="filters-heading">
+        <div class="section-heading">
+          <h3 id="filters-heading" data-i18n="filtersTitle">დამატებითი ფილტრები</h3>
+        </div>
+        <div class="filter-grid">
+          <div class="filter-control">
+            <label for="type" data-i18n="filterType">კონტენტის ტიპი</label>
+            <select id="type" aria-label="type">
+              <option value="" data-i18n="allTypes">ყველა ტიპი</option>
+              <option value="video" data-i18n="video">ვიდეო</option>
+              <option value="photo" data-i18n="photo">ფოტო</option>
+              <option value="post" data-i18n="post">პოსტი</option>
+              <option value="text" data-i18n="text">ტექსტი</option>
+            </select>
+          </div>
+          <div class="filter-control">
+            <label for="genre" data-i18n="filterGenre">თემა</label>
+            <select id="genre" aria-label="genre">
+              <option value="" data-i18n="allGenres">ყველა ჟანრი</option>
+              <option value="news" data-i18n="g_news">ახალი ამბები</option>
+              <option value="sports" data-i18n="g_sports">სპორტი</option>
+              <option value="music" data-i18n="g_music">მუსიკა</option>
+              <option value="gaming" data-i18n="g_gaming">გეიმინგი</option>
+              <option value="entertainment" data-i18n="g_entertainment">გასართობი</option>
+              <option value="comedy" data-i18n="g_comedy">იუმორი</option>
+              <option value="tech" data-i18n="g_tech">ტექნოლოგიები</option>
+              <option value="science" data-i18n="g_science">მეცნიერება</option>
+              <option value="business" data-i18n="g_business">ბიზნესი</option>
+              <option value="education" data-i18n="g_education">განათლება</option>
+              <option value="lifestyle" data-i18n="g_lifestyle">ცხოვრების სტილი</option>
+              <option value="animals" data-i18n="g_animals">ცხოველები</option>
+              <option value="other" data-i18n="g_other">სხვა</option>
+            </select>
+          </div>
+          <div class="filter-control">
+            <label for="lang" data-i18n="filterLang">ენა</label>
+            <select id="lang" aria-label="language">
+              <option value="" data-i18n="allLangs">ყველა ენა</option>
+              <option value="ka">ქართული</option>
+              <option value="en">English</option>
+              <option value="ru">Русский</option>
+              <option value="none" data-i18n="noLang">ენის გარეშე</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <div class="sidebar-note">
+        <span class="sidebar-note-icon" aria-hidden="true">✳</span>
+        <span data-i18n="sidebarFootnote">ფილტრები მყისიერად აახლებს შენს ნაკადს.</span>
+      </div>
+    </div>
+  </aside>
+
+  <section class="feed-main" aria-labelledby="feed-title">
+    <div class="feed-heading">
+      <div>
+        <span class="eyebrow" data-i18n="feedEyebrow">შერჩეული კონტენტი</span>
+        <h2 id="feed-title" data-i18n="feedTitle">შენი კონტენტის ნაკადი</h2>
+        <p data-i18n="feedSubtitle">საინტერესო ამბები სხვადასხვა პლატფორმიდან — ერთ სივრცეში.</p>
+      </div>
+    </div>
+
+    <div class="statusbar" id="statusbar" role="status" aria-live="off"></div>
+    <p id="note" class="note" hidden></p>
+    <div id="feed" class="grid" tabindex="-1"></div>
+    <div id="empty" class="empty" hidden></div>
+    <div id="sentinel" aria-hidden="true"></div>
+  </section>
 </main>
 
 <footer class="foot">
