@@ -90,6 +90,10 @@ def test_legacy_database_is_upgraded_with_real_foreign_keys(tmp_path):
           VALUES('reddit','worldnews/hot','subreddit',600);
         INSERT INTO items(platform, external_id, url, type, published_at, first_seen_at)
           VALUES('reddit','legacy-1','https://example.com/legacy-1','post',100,100);
+        INSERT INTO items(platform, external_id, url, type, published_at, first_seen_at, dup_of)
+          VALUES('youtube','legacy-2','https://example.com/legacy-2','video',110,110,1);
+        INSERT INTO items(platform, external_id, url, type, published_at, first_seen_at, dup_of)
+          VALUES('reddit','legacy-3','https://example.com/legacy-3','post',120,120,1);
     """)
     conn.close()
 
@@ -99,6 +103,12 @@ def test_legacy_database_is_upgraded_with_real_foreign_keys(tmp_path):
         assert row is not None
         fk_cols = {r["from"] for r in db.query("PRAGMA foreign_key_list(items)")}
         assert {"source_id", "cluster_id"} <= fk_cols
+        migrated = db.query("SELECT id,platform,dup_of,cluster_id FROM items WHERE id IN (1,2,3) ORDER BY id")
+        assert migrated[0]["cluster_id"] is not None
+        assert migrated[1]["cluster_id"] == migrated[0]["cluster_id"]
+        assert migrated[1]["dup_of"] is None  # cross-platform duplicate became a cluster member
+        assert migrated[2]["cluster_id"] == migrated[0]["cluster_id"]
+        assert migrated[2]["dup_of"] == migrated[0]["id"]  # same-platform duplicate remains dup_of
         source_id = db.one("SELECT id FROM sources WHERE external_id='worldnews/hot'")["id"]
         db.execute(
             "UPDATE items SET source_id=? WHERE external_id='legacy-1'", (source_id,)
