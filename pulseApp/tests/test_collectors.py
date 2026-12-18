@@ -139,10 +139,11 @@ def test_youtube_search_cost_counts_against_daily_budget(db):
 
 
 def test_youtube_search_daily_call_limit(db):
+    from app.collectors.youtube import SEARCH_DAILY_LIMIT
     q = Quota(db, 10_000_000)
-    assert all(q.spend_search() for _ in range(12))
+    assert all(q.spend_search() for _ in range(SEARCH_DAILY_LIMIT))
     assert not q.spend_search()
-    assert db.get_meta("yt_search_quota_used") == "12"
+    assert db.get_meta("yt_search_quota_used") == str(SEARCH_DAILY_LIMIT)
 
 
 def test_youtube_respects_budget(cfg):

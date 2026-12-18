@@ -4,6 +4,8 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import defaultdict, deque
+from dataclasses import dataclass
+import json
 
 ALIASES = {"yt": "youtube", "rd": "reddit", "ig": "instagram", "tw": "x", "x": "x",
            "youtube": "youtube", "reddit": "reddit", "instagram": "instagram",
@@ -17,6 +19,12 @@ def parse_platforms(value: str | None) -> set[str] | None:
     return out   # ცარიელი სიმრავლე = არცერთი ცნობილი პლატფორმა
 
 
+@dataclass(frozen=True)
+class Snapshot:
+    lst: list
+    base_json: str      # JSON ობიექტი "}"-ის გარეშე; კლიენტი ამას ამატებს "new"-ს
+
+
 class Hub:
     def __init__(self) -> None:
         self.gen = 0
@@ -26,6 +34,10 @@ class Hub:
         self._event = asyncio.Event()
         self.sse_count: dict[str, int] = defaultdict(int)
         self._hits: dict[str, deque] = defaultdict(deque)
+        # ერთი გენერაციის ზუსტად ერთხელ გამოთვლილი სნეპშოტები (ფილტრის მიხედვით).
+        # SSE კლიენტები ამას იზიარებენ: ფილტრი/facets/JSON არ ითვლება კლიენტზე ცალკე.
+        self._snap_gen = -1
+        self._snaps: dict[tuple, "Snapshot"] = {}
 
     # --- გამოქვეყნება / ლოდინი --------------------------------------
     def publish(self, hot: list[dict], day: list[dict], provisional: bool,
@@ -160,6 +172,33 @@ class Hub:
                         if value:
                             out[dim][value] = out[dim].get(value, 0) + 1
         return out
+
+    SNAP_CACHE_MAX = 64
+
+    def snapshot(self, board: str, platforms: set[str] | None, itype: str | None, lang: str | None,
+                 genre: str | None, page_size: int) -> "Snapshot":
+        """ერთი გენერაციისთვის (gen) სნეპშოტი ფილტრზე. ახალი გენერაციისას ქეში ცარიელდება."""
+        if self._snap_gen != self.gen:
+            self._snap_gen = self.gen
+            self._snaps = {}
+        key = (board, None if platforms is None else tuple(sorted(platforms)), itype, lang, genre, page_size)
+        snap = self._snaps.get(key)
+        if snap is None:
+            if len(self._snaps) >= self.SNAP_CACHE_MAX:
+                self._snaps.clear()          # მეხსიერების ზღვარი: იშვიათი ფილტრების კომბინაციებისთვის
+            matches = self.filtered(board, platforms, itype, lang, genre)
+            lst = matches[:page_size]
+            base = {
+                "gen": self.gen, "generated_at": self.generated_at,
+                "ids": [e["id"] for e in lst],
+                "stats": {str(e["id"]): {"stats": e["stats"], "rate": e["rate"]} for e in lst},
+                "provisional": any(e["provisional"] for e in lst),
+                "facets": self.facets(board, platforms, itype, lang, genre),
+                "total": len(matches),
+            }
+            snap = Snapshot(lst=lst, base_json=json.dumps(base, separators=(",", ":"))[:-1])
+            self._snaps[key] = snap
+        return snap
 
     # --- IP rate limit (მხოლოდ მეხსიერებაში, დისკზე არასდროს) ----------
     def allow(self, ip: str, limit_per_min: int, now: float | None = None) -> bool:
