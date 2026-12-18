@@ -218,13 +218,14 @@ class Ingestor:
             cur = conn.execute(
                 "INSERT INTO items (source_id, lang_detected, fetched_at, cluster_id, platform, external_id, url, canonical_url, "
                 "author, author_url, venue, type, title, body, lang, genre, thumb_url, embed_url, hls_url, "
-                "published_at, first_seen_at, content_hash, dup_of, is_nsfw) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "published_at, first_seen_at, content_hash, simhash, dup_of, is_nsfw) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     it.source_id, lang_detected, now, cluster_id, it.platform, it.external_id, url, canonical,
                     author, safe_url(it.author_url), _clip(it.venue, 100), itype, title, body, lang, genre or "other",
                     safe_url(it.thumb_url), safe_url(it.embed_url), safe_url(it.hls_url), published, now,
-                    to_signed64(h) if h is not None else None, dup_of, int(it.is_nsfw),
+                    to_signed64(h) if h is not None else None, to_signed64(h) if h is not None else None,
+                    dup_of, int(it.is_nsfw),
                 ),
             )
             item_id = cur.lastrowid
