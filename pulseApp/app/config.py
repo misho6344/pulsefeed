@@ -60,6 +60,9 @@ class Config:
     demo: bool = False
     trust_proxy: bool = False            # ჰოსტინგზე (Render) რეალური IP მოდის X-Forwarded-For-იდან
     refresh_secret: str = ""
+    embedding_api_url: str = ""
+    embedding_api_key: str = ""
+    embedding_model: str = "intfloat/multilingual-e5-small"
 
     # --- YouTube
     yt_api_key: str = ""
@@ -123,6 +126,9 @@ def load_config(**overrides) -> Config:
         demo=_bool(g("PULSEFEED_DEMO", "0")),
         trust_proxy=_bool(g("TRUST_PROXY", "1" if on_render else "0")),
         refresh_secret=g("PULSEFEED_REFRESH_SECRET", "").strip(),
+        embedding_api_url=g("EMBEDDING_API_URL", "").strip(),
+        embedding_api_key=g("EMBEDDING_API_KEY", "").strip(),
+        embedding_model=g("EMBEDDING_MODEL", "intfloat/multilingual-e5-small").strip(),
         yt_api_key=g("YT_API_KEY", "").strip(),
         yt_regions=_csv(g("YT_REGIONS", "US,GB,DE,IN,BR,GE")),
         yt_daily_budget=int(g("YT_DAILY_BUDGET", "9000")),
