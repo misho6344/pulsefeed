@@ -52,8 +52,12 @@ class Hub:
                 continue
             if itype and e["type"] != itype:
                 continue
-            if lang and (e["lang"] or "none") != lang:
-                continue
+            if lang:
+                languages = {e.get("lang") or "none"} | {
+                    source.get("lang") or "none" for source in e.get("sources", [])
+                }
+                if lang not in languages:
+                    continue
             if genre and e.get("genre") != genre:
                 continue
             out.append(e)
@@ -70,10 +74,18 @@ class Hub:
                 "lang": not lang or (e["lang"] or "none") == lang,
                 "genre": not genre or e.get("genre") == genre,
             }
-            values = {"platform": e["platform"], "type": e["type"], "lang": e["lang"] or "none", "genre": e.get("genre") or "other"}
+            languages = {e.get("lang") or "none"} | {
+                source.get("lang") or "none" for source in e.get("sources", [])
+            }
+            values = {
+                "platform": {e["platform"]}, "type": {e["type"]},
+                "lang": languages, "genre": {e.get("genre") or "other"},
+            }
             for dim in out:
-                if values[dim] and all(ok for d, ok in checks.items() if d != dim):
-                    out[dim][values[dim]] = out[dim].get(values[dim], 0) + 1
+                if all(ok for d, ok in checks.items() if d != dim):
+                    for value in values[dim]:
+                        if value:
+                            out[dim][value] = out[dim].get(value, 0) + 1
         return out
 
     # --- IP rate limit (მხოლოდ მეხსიერებაში, დისკზე არასდროს) ----------
