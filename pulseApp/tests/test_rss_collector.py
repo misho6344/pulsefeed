@@ -120,7 +120,7 @@ def test_rss_same_source_similar_item_uses_dup_of_not_new_cluster(stack):
     assert len(rows) == 2
     assert rows[0]["dup_of"] is None
     assert rows[1]["dup_of"] == rows[0]["id"]
-    assert rows[1]["cluster_id"] is None
+    assert rows[1]["cluster_id"] == rows[0]["cluster_id"]
 
 
 
