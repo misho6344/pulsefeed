@@ -63,7 +63,7 @@ def _published(value: str) -> int | None:
 
 def _description_text(value: str) -> str:
     value = unescape(re.sub(r"<[^>]+>", " ", value or ""))
-    return re.sub(r"\s+", " ", value).strip()[:12000]
+    return re.sub(r"\s+", " ", value).strip()[:600]
 
 
 def parse_civilge_feed(xml: str, now: int | None = None) -> list[RawItem]:
@@ -113,7 +113,7 @@ def parse_civilge_feed(xml: str, now: int | None = None) -> list[RawItem]:
         if not thumb:
             thumb = next((safe_url(v) for v in image_parser.images if safe_url(v)), None)
         out.append(RawItem(
-            platform="x", external_id=f"civilge:{key}", url=canonical, canonical_url=canonical,
+            platform="rss", external_id=f"civilge:{key}", url=canonical, canonical_url=canonical,
             type="photo" if thumb else "post", published_at=published,
             title=title[:500] or body[:120], body=body or None,
             author="Civil Georgia", author_url="https://civil.ge/",
@@ -124,7 +124,7 @@ def parse_civilge_feed(xml: str, now: int | None = None) -> list[RawItem]:
 
 
 class CivilGeCollector(BaseCollector):
-    platform = "civilge"
+    platform = "rss"
     tick_s = 5.0
 
     def __init__(self, svc) -> None:

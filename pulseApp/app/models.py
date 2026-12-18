@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 
 @dataclass
@@ -29,6 +29,8 @@ class RawItem:
     likes: int | None = None
     comments: int | None = None
     shares: int | None = None
+    source_id: int | None = None
+    source_lang: str | None = None
 
 
 def safe_url(u: str | None) -> str | None:
@@ -71,3 +73,33 @@ def guess_lang(text: str | None) -> str | None:
         counts["zh"] = 0
     lang, n = max(counts.items(), key=lambda kv: kv[1])
     return lang if n >= 3 else None
+
+
+_TRACKING_PARAMS = {"fbclid", "gclid", "mc_cid", "mc_eid", "ref", "source"}
+
+
+def canonicalize_url(u: str | None) -> str | None:
+    """Canonical URL for story-level matching; safe_url remains the security validator."""
+    u = safe_url(u)
+    if not u:
+        return None
+    try:
+        parts = urlsplit(u)
+        host = (parts.hostname or "").lower()
+        if host.startswith("www."):
+            host = host[4:]
+        port = parts.port
+        netloc = host
+        if port and not ((parts.scheme == "http" and port == 80) or (parts.scheme == "https" and port == 443)):
+            netloc = f"{host}:{port}"
+        query = [
+            (key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True)
+            if not key.lower().startswith("utm_") and key.lower() not in _TRACKING_PARAMS
+        ]
+        query.sort()
+        path = parts.path or "/"
+        if path != "/":
+            path = path.rstrip("/")
+        return urlunsplit((parts.scheme.lower(), netloc, path, urlencode(query, doseq=True), ""))
+    except ValueError:
+        return None

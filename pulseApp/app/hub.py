@@ -20,15 +20,16 @@ class Hub:
     def __init__(self) -> None:
         self.gen = 0
         self.generated_at = 0
-        self.entries: dict[str, list[dict]] = {"hot": [], "day": []}
+        self.entries: dict[str, list[dict]] = {"hot": [], "day": [], "latest": []}
         self.provisional = False
         self._event = asyncio.Event()
         self.sse_count: dict[str, int] = defaultdict(int)
         self._hits: dict[str, deque] = defaultdict(deque)
 
     # --- გამოქვეყნება / ლოდინი --------------------------------------
-    def publish(self, hot: list[dict], day: list[dict], provisional: bool) -> None:
-        self.entries = {"hot": hot, "day": day}
+    def publish(self, hot: list[dict], day: list[dict], provisional: bool,
+                latest: list[dict] | None = None) -> None:
+        self.entries = {"hot": hot, "day": day, "latest": latest if latest is not None else day}
         self.provisional = provisional
         self.gen += 1
         self.generated_at = int(time.time())
@@ -51,8 +52,12 @@ class Hub:
                 continue
             if itype and e["type"] != itype:
                 continue
-            if lang and (e["lang"] or "none") != lang:
-                continue
+            if lang:
+                languages = {e.get("lang") or "none"} | {
+                    source.get("lang") or "none" for source in e.get("sources", [])
+                }
+                if lang not in languages:
+                    continue
             if genre and e.get("genre") != genre:
                 continue
             out.append(e)
@@ -63,16 +68,24 @@ class Hub:
         """რამდენი ელემენტი დარჩება თითოეული ვარიანტის არჩევისას (დანარჩენი ფილტრები ძალაში რჩება)."""
         out: dict[str, dict[str, int]] = {"type": {}, "genre": {}, "lang": {}, "platform": {}}
         for e in self.entries.get(board, []):
+            languages = {e.get("lang") or "none"} | {
+                source.get("lang") or "none" for source in e.get("sources", [])
+            }
             checks = {
                 "platform": platforms is None or e["platform"] in platforms,
                 "type": not itype or e["type"] == itype,
-                "lang": not lang or (e["lang"] or "none") == lang,
+                "lang": not lang or lang in languages,
                 "genre": not genre or e.get("genre") == genre,
             }
-            values = {"platform": e["platform"], "type": e["type"], "lang": e["lang"] or "none", "genre": e.get("genre") or "other"}
+            values = {
+                "platform": {e["platform"]}, "type": {e["type"]},
+                "lang": languages, "genre": {e.get("genre") or "other"},
+            }
             for dim in out:
-                if values[dim] and all(ok for d, ok in checks.items() if d != dim):
-                    out[dim][values[dim]] = out[dim].get(values[dim], 0) + 1
+                if all(ok for d, ok in checks.items() if d != dim):
+                    for value in values[dim]:
+                        if value:
+                            out[dim][value] = out[dim].get(value, 0) + 1
         return out
 
     # --- IP rate limit (მხოლოდ მეხსიერებაში, დისკზე არასდროს) ----------

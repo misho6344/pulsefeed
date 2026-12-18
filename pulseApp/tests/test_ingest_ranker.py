@@ -28,15 +28,17 @@ def test_unchanged_stats_not_written_until_gap_passes(stack):
     assert db.one("SELECT COUNT(*) c FROM snapshots")["c"] == 2
 
 
-def test_cross_platform_duplicate_is_hidden_and_linked(stack):
+def test_cross_platform_story_is_clustered_not_marked_dup_of(stack):
     ing, db = stack["ingestor"], stack["db"]
     title = "Scientists discover a new species of deep sea octopus near the Pacific ridge"
     ing.ingest([raw("y1", "youtube", title)], now=NOW)
     res = ing.ingest([raw("r1", "reddit", title + "!")], now=NOW + 10)
-    assert res.duplicates == 1
-    y = db.one("SELECT id FROM items WHERE external_id='y1'")["id"]
-    r = db.one("SELECT dup_of FROM items WHERE external_id='r1'")["dup_of"]
-    assert r == y
+    assert res.duplicates == 0
+    y = db.one("SELECT id, cluster_id FROM items WHERE external_id='y1'")
+    r = db.one("SELECT dup_of, cluster_id FROM items WHERE external_id='r1'")
+    assert y["cluster_id"] is not None
+    assert r["cluster_id"] == y["cluster_id"]
+    assert r["dup_of"] is None
 
 
 def test_distinct_titles_are_not_duplicates(stack):
@@ -75,7 +77,8 @@ def test_index_reloads_from_db(stack, db, cfg):
     stack["ingestor"].ingest([raw("y1", title=title)], now=NOW)
     fresh = Ingestor(db, cfg, SimhashIndex(), stack["metrics"])
     assert fresh.load_index(now=NOW + 5) == 1
-    assert fresh.ingest([raw("r1", "reddit", title)], now=NOW + 10).duplicates == 1
+    assert fresh.ingest([raw("r1", "reddit", title)], now=NOW + 10).duplicates == 0
+    assert db.one("SELECT COUNT(DISTINCT cluster_id) c FROM items WHERE external_id IN ('y1','r1')")["c"] == 1
 
 
 # ---------------------------- ranker -----------------------------------
@@ -148,12 +151,18 @@ def test_nsfw_and_duplicates_excluded(stack, cfg):
     db, rk = stack["db"], stack["ranker"]
     ok = add_item(db, "reddit", "ok", published=NOW - 3600, author="a")
     nsfw = add_item(db, "reddit", "nsfw", published=NOW - 3600, author="b", nsfw=1)
-    dup = add_item(db, "youtube", "dup", published=NOW - 3600, author="c", dup_of=ok)
+    dup = add_item(db, "youtube", "dup", published=NOW - 3600, author="c")
+    cluster = db.execute(
+        "INSERT INTO clusters(created_at,updated_at,title,summary) VALUES(?,?,?,?)",
+        (NOW, NOW, "Shared story", "Shared summary"),
+    ).lastrowid
+    db.execute("UPDATE items SET cluster_id=? WHERE id IN (?,?)", (cluster, ok, dup))
     for i in (ok, nsfw, dup):
         grow(db, i, NOW - 1800, 4, 600, d_likes=50)
-    hot = rk.run_once(now=NOW).hot
-    assert [e["id"] for e in hot] == [ok]
-    assert hot[0]["also"] == [{"platform": "youtube", "url": "https://example.com/youtube/dup"}]
+    hot = rk.run_multilingual_once(now=NOW).hot
+    assert len(hot) == 1
+    assert hot[0]["source_count"] == 2
+    assert len(hot[0]["also"]) == 1
 
 
 def test_stale_items_leave_hot_but_stay_on_day_board(stack):
@@ -239,7 +248,7 @@ def test_ingest_persists_hls_url_and_ranker_exposes_it(stack):
     assert loaded[item_id]["hls_url"] == hls
 
 
-def test_civilge_article_and_x_post_merge_by_canonical_url(stack):
+def test_civilge_article_and_x_post_share_cluster_not_item_identity(stack):
     from app.models import RawItem
 
     ing, db = stack["ingestor"], stack["db"]
@@ -257,12 +266,14 @@ def test_civilge_article_and_x_post_merge_by_canonical_url(stack):
     first = ing.ingest([article], now=NOW)
     second = ing.ingest([x_post], now=NOW + 60)
     assert first.new == 1
-    assert second.new == 0 and second.updated == 1
-    assert db.one("SELECT COUNT(*) c FROM items")["c"] == 1
-    row = db.one("SELECT platform, canonical_url FROM items")
-    assert row["platform"] == "civilge"
-    assert row["canonical_url"] == canonical
-    snap = db.one("SELECT likes, comments FROM snapshots ORDER BY taken_at DESC LIMIT 1")
+    assert second.new == 1 and second.updated == 0
+    rows = db.query("SELECT platform, canonical_url, cluster_id, dup_of FROM items ORDER BY id")
+    assert len(rows) == 2
+    assert rows[0]["platform"] == "civilge" and rows[1]["platform"] == "x"
+    assert rows[0]["canonical_url"] == rows[1]["canonical_url"] == canonical
+    assert rows[0]["cluster_id"] == rows[1]["cluster_id"]
+    assert rows[0]["dup_of"] is None and rows[1]["dup_of"] is None
+    snap = db.one("SELECT likes, comments FROM snapshots WHERE item_id=(SELECT id FROM items WHERE platform='x')")
     assert snap["likes"] == 42 and snap["comments"] == 5
 
 

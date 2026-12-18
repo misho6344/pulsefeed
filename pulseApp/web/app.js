@@ -3,23 +3,23 @@
 (function () {
   var I18N = {
     ka: {
-      allGenres: "ყველა ჟანრი", noLang: "ენის გარეშე", g_news: "ახალი ამბები", g_sports: "სპორტი", g_music: "მუსიკა", g_gaming: "გეიმინგი", g_entertainment: "გასართობი", g_comedy: "იუმორი", g_tech: "ტექნოლოგიები", g_science: "მეცნიერება", g_education: "განათლება", g_lifestyle: "ცხოვრების სტილი", g_animals: "ცხოველები", g_other: "სხვა",
-      skip: "გადასვლა კონტენტზე", theme: "თემა", hot: "ცხელი", day: "დღის ტოპი", pause: "პაუზა", resume: "გაგრძელება",
+      allGenres: "ყველა ჟანრი", noLang: "ენის გარეშე", g_news: "ახალი ამბები", g_sports: "სპორტი", g_music: "მუსიკა", g_gaming: "გეიმინგი", g_entertainment: "გასართობი", g_comedy: "იუმორი", g_tech: "ტექნოლოგიები", g_science: "მეცნიერება", g_business: "ბიზნესი", g_education: "განათლება", g_lifestyle: "ცხოვრების სტილი", g_animals: "ცხოველები", g_other: "სხვა",
+      skip: "გადასვლა კონტენტზე", theme: "თემა", hot: "ტრენდული", day: "უახლესი", pause: "პაუზა", resume: "გაგრძელება",
       allTypes: "ყველა ტიპი", video: "ვიდეო", photo: "ფოტო", post: "პოსტი", text: "ტექსტი", allLangs: "ყველა ენა",
       footer: "კონტენტი ეკუთვნის შესაბამის ავტორებს. ტრეკინგი, cookie და ანალიტიკა არ გამოიყენება.",
       noMatch: "ამ ფილტრებით არაფერი მოიძებნა", noMatchHint: "სცადე სხვა ჟანრი/ენა ან გასუფთავე ფილტრები.", reset: "ფილტრების გასუფთავება", updating: "განახლება…", loading: "იტვირთება…", shown: "ფიდში", updated: "ბოლო განახლება", next: "შემდეგი", inDb: "ბოლო 24 სთ-ში", items: "ელემენტი", quota: "კვოტა", rankedAt: "რეიტინგი", live: "პირდაპირ", paused: "შეჩერებულია", reconnecting: "ვუკავშირდები…",
-      views: "ნახვა", likes: "მოწონება", comments: "კომენტარი", perHour: "/სთ", also: "ასევე",
+      views: "ნახვა", likes: "მოწონება", comments: "კომენტარი", perHour: "/სთ", also: "ასევე", readStory: "სტატიის წაკითხვა", sources: "წყაროები",
       newer: "ახალი განახლებები — ჩვენება", warming: "ვაგროვებთ პირველ მონაცემებს — რეიტინგი რამდენიმე წუთში დაიხვეწება.",
       emptyTitle: "ჯერ ცარიელია", emptyBody: "პირველი კადრები ~5 წუთში გამოჩნდება. თუ ცარიელი დარჩა, გადაამოწმე .env (YT_API_KEY) და ტერმინალის ლოგი.",
       play: "ვიდეოს ჩართვა", viewPost: "პოსტის ნახვა", close: "დახურვა", loadingPost: "კონტენტი იტვირთება…", noArchivedText: "ტექსტი არქივში არ არის შენახული.", openReddit: "Reddit-ზე გახსნა", justNow: "ახლა", m: "წთ", h: "სთ", d: "დღე", ago: "წინ", error: "კავშირის შეცდომა", videoUnavailable: "ვიდეო ვერ ჩაიტვირთა",
     },
     en: {
-      allGenres: "All genres", noLang: "No language", g_news: "News", g_sports: "Sports", g_music: "Music", g_gaming: "Gaming", g_entertainment: "Entertainment", g_comedy: "Comedy", g_tech: "Tech", g_science: "Science", g_education: "Education", g_lifestyle: "Lifestyle", g_animals: "Animals", g_other: "Other",
-      skip: "Skip to content", theme: "Theme", hot: "Hot", day: "Top of the day", pause: "Pause", resume: "Resume",
+      allGenres: "All genres", noLang: "No language", g_news: "News", g_sports: "Sports", g_music: "Music", g_gaming: "Gaming", g_entertainment: "Entertainment", g_comedy: "Comedy", g_tech: "Tech", g_science: "Science", g_business: "Business", g_education: "Education", g_lifestyle: "Lifestyle", g_animals: "Animals", g_other: "Other",
+      skip: "Skip to content", theme: "Theme", hot: "Trending", day: "Latest", pause: "Pause", resume: "Resume",
       allTypes: "All types", video: "Video", photo: "Photo", post: "Post", text: "Text", allLangs: "All languages",
       footer: "Content belongs to its respective authors. No tracking, cookies or analytics.",
       noMatch: "Nothing matches these filters", noMatchHint: "Try another genre/language or clear the filters.", reset: "Clear filters", updating: "Updating…", loading: "Loading…", shown: "In feed", updated: "Last update", next: "next", inDb: "last 24h", items: "items", quota: "quota", rankedAt: "ranking", live: "Live", paused: "Paused", reconnecting: "Reconnecting…",
-      views: "views", likes: "likes", comments: "comments", perHour: "/h", also: "also",
+      views: "views", likes: "likes", comments: "comments", perHour: "/h", also: "also", readStory: "Read story", sources: "Sources",
       newer: "New updates — show", warming: "Collecting first data — ranking will sharpen in a few minutes.",
       emptyTitle: "Nothing here yet", emptyBody: "First data appears in ~5 minutes. If it stays empty, check .env (YT_API_KEY) and the terminal log.",
       play: "Play video", viewPost: "View post", close: "Close", loadingPost: "Loading content…", noArchivedText: "No text was available in the archive.", openReddit: "Open on Reddit", justNow: "now", m: "m", h: "h", d: "d", ago: "ago", error: "Connection error", videoUnavailable: "Video could not be loaded",
@@ -57,12 +57,12 @@
     if (s < 86400) return Math.floor(s / 3600) + T.h + " " + T.ago;
     return Math.floor(s / 86400) + T.d + " " + T.ago;
   }
-  var PLATFORM_NAME = { youtube: "YouTube", reddit: "Reddit", instagram: "Instagram", x: "X", civilge: "X" };
+  var PLATFORM_NAME = { youtube: "YouTube", reddit: "Reddit", instagram: "Instagram", x: "X", civilge: "X", rss: "News" };
 
   // ---------- მდგომარეობა -------------------------------------------
   var prefs = store("pf_prefs") || {};
   var state = {
-    board: prefs.board === "day" ? "day" : "hot",
+    board: prefs.board === "latest" ? "latest" : "hot",
     platforms: Array.isArray(prefs.platforms) ? prefs.platforms.map(function (p) { return p === "civilge" ? "x" : p; }).filter(function (p) { return PLATFORM_NAME[p]; }) : [],
     type: prefs.type || "", lang: prefs.lang || "", genre: prefs.genre || "",
     paused: false,
@@ -339,6 +339,68 @@
     // X and Civil.ge content stays inside PulseFeed: no external source link is rendered.
   }
 
+  function renderArticleDetail(detail) {
+    var content = $("post-dialog-content");
+    content.textContent = "";
+    if (detail.thumb_url) {
+      var image = el("img", "post-detail-image");
+      image.loading = "lazy"; image.decoding = "async";
+      image.alt = detail.title || "Article image";
+      image.referrerPolicy = "no-referrer";
+      image.src = detail.thumb_url;
+      content.appendChild(image);
+    }
+    var meta = el("p", "post-detail-meta");
+    meta.textContent = [detail.source_name || detail.venue || "News", detail.lang || detail.source_lang || "",
+      detail.published_at ? ago(detail.published_at) : ""].filter(Boolean).join(" · ");
+    content.appendChild(meta);
+    content.appendChild(el("p", "post-detail-text", detail.body || detail.title || T.noArchivedText));
+    var sources = Array.isArray(detail.sources) ? detail.sources : [];
+    if (sources.length) {
+      content.appendChild(el("p", "post-detail-meta", T.sources + ":"));
+      sources.forEach(function (source) {
+        var href = safeHref(source.url);
+        if (!href) return;
+        var link = el("a", "post-detail-source", source.name || href);
+        link.href = href; link.target = "_blank"; link.rel = "noopener noreferrer";
+        content.appendChild(link);
+        content.appendChild(document.createTextNode(" "));
+      });
+    } else {
+      var href = safeHref(detail.url);
+      if (href) {
+        var link = el("a", "post-detail-source", detail.source_name || T.sources);
+        link.href = href; link.target = "_blank"; link.rel = "noopener noreferrer";
+        content.appendChild(link);
+      }
+    }
+  }
+
+  function openArticle(item) {
+    var title = item.title || "News";
+    $("post-dialog-title").textContent = title;
+    $("post-dialog-content").textContent = T.loadingPost;
+    if (!postDialog.open) postDialog.showModal();
+    if (detailCache.has(item.id)) {
+      renderArticleDetail(detailCache.get(item.id));
+      return;
+    }
+    fetch("/api/v1/item/" + encodeURIComponent(item.id), { cache: "force-cache" })
+      .then(function (response) {
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        return response.json();
+      })
+      .then(function (detail) {
+        detailCache.set(item.id, detail);
+        if (postDialog.open && $("post-dialog-title").textContent === title) renderArticleDetail(detail);
+      })
+      .catch(function () {
+        if (postDialog.open && $("post-dialog-title").textContent === title) {
+          $("post-dialog-content").textContent = T.error;
+        }
+      });
+  }
+
   function openXPost(item) {
     var title = item.title || "X";
     $("post-dialog-title").textContent = title;
@@ -465,6 +527,9 @@
       if (it.platform === "x") {
         l.href = "#";
         l.addEventListener("click", function (ev) { ev.preventDefault(); openXPost(it); });
+      } else if (it.platform === "rss") {
+        l.href = "#";
+        l.addEventListener("click", function (ev) { ev.preventDefault(); openArticle(it); });
       } else {
         l.href = href; l.target = "_blank"; l.rel = "noopener noreferrer";
         if (it.platform === "reddit") l.addEventListener("click", function (ev) { ev.preventDefault(); openRedditPost(it); });
@@ -487,6 +552,18 @@
       detailButton.type = "button";
       detailButton.addEventListener("click", function () { openRedditPost(it); });
       body.appendChild(detailButton);
+    }
+    if (it.platform === "rss") {
+      if (it.body) {
+        var articlePreview = el("p", "post-preview");
+        var cleanArticle = String(it.body).replace(/\s+/g, " ").trim();
+        articlePreview.textContent = cleanArticle.length > 260 ? cleanArticle.slice(0, 257) + "…" : cleanArticle;
+        body.appendChild(articlePreview);
+      }
+      var readButton = el("button", "ghost post-open", T.readStory);
+      readButton.type = "button";
+      readButton.addEventListener("click", function () { openArticle(it); });
+      body.appendChild(readButton);
     }
     if (it.platform === "x") {
       if (it.body) {
@@ -533,6 +610,7 @@
       var also = el("span", "tag", T.also + ": " + it.also.map(function (x) { return PLATFORM_NAME[x.platform] || x.platform; }).join(", "));
       box.appendChild(also);
     }
+    if (it.source_count > 1) box.appendChild(el("span", "tag", T.sources + ": " + it.source_count));
     c.refs.prov.hidden = !it.provisional;
   }
 

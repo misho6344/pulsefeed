@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable, Iterator
@@ -37,7 +38,16 @@ CREATE TABLE IF NOT EXISTS clusters (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   score REAL NOT NULL DEFAULT 0,
-  primary_item_id INTEGER
+  primary_item_id INTEGER,
+  title TEXT,
+  summary TEXT,
+  canonical_url TEXT,
+  lang TEXT,
+  genre TEXT,
+  image_url TEXT,
+  last_seen_at INTEGER,
+  source_count INTEGER NOT NULL DEFAULT 0,
+  sources_json TEXT
 );
 
 CREATE TABLE IF NOT EXISTS items (
@@ -64,6 +74,7 @@ CREATE TABLE IF NOT EXISTS items (
   published_at INTEGER NOT NULL,
   first_seen_at INTEGER NOT NULL,
   content_hash INTEGER,
+  simhash INTEGER,
   dup_of INTEGER,
   is_nsfw INTEGER NOT NULL DEFAULT 0,
   UNIQUE (platform, external_id)
@@ -153,9 +164,20 @@ class DB:
             self.conn.execute("PRAGMA synchronous=NORMAL")
             self.conn.execute("PRAGMA busy_timeout=30000")
             self.conn.executescript(SCHEMA)
+            cluster_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(clusters)")}
+            cluster_additions = {
+                "title": "TEXT", "summary": "TEXT", "canonical_url": "TEXT", "lang": "TEXT",
+                "genre": "TEXT", "image_url": "TEXT", "last_seen_at": "INTEGER",
+                "source_count": "INTEGER NOT NULL DEFAULT 0", "sources_json": "TEXT",
+            }
+            for name, declaration in cluster_additions.items():
+                if name not in cluster_cols:
+                    self.conn.execute(f"ALTER TABLE clusters ADD COLUMN {name} {declaration}")
+
             source_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(sources)")}
             source_additions = {
                 "slug": "TEXT", "name": "TEXT", "feed_url": "TEXT", "lang": "TEXT",
+                "interval_s": "INTEGER NOT NULL DEFAULT 900",
                 "reliability": "REAL NOT NULL DEFAULT 0.7",
                 "rights": "TEXT NOT NULL DEFAULT 'excerpt'",
                 "enabled": "INTEGER NOT NULL DEFAULT 1", "last_modified": "TEXT",
@@ -164,6 +186,7 @@ class DB:
             for name, declaration in source_additions.items():
                 if name not in source_cols:
                     self.conn.execute(f"ALTER TABLE sources ADD COLUMN {name} {declaration}")
+            self.conn.execute("UPDATE sources SET interval_s=poll_interval_s WHERE interval_s=900 AND poll_interval_s<>900")
             self.conn.execute(
                 "UPDATE sources SET slug=COALESCE(slug, platform || ':' || external_id), "
                 "name=COALESCE(name, external_id), enabled=active"
@@ -172,10 +195,11 @@ class DB:
             cols = {r[1] for r in self.conn.execute("PRAGMA table_info(items)")}
             additions = {"genre": "TEXT", "hls_url": "TEXT", "canonical_url": "TEXT",
                          "source_id": "INTEGER", "lang_detected": "TEXT", "fetched_at": "INTEGER",
-                         "cluster_id": "INTEGER"}
+                         "cluster_id": "INTEGER", "simhash": "INTEGER"}
             for name, declaration in additions.items():
                 if name not in cols:
                     self.conn.execute(f"ALTER TABLE items ADD COLUMN {name} {declaration}")
+            self.conn.execute("UPDATE items SET simhash=content_hash WHERE simhash IS NULL AND content_hash IS NOT NULL")
             # Upgrade pre-multilingual databases: ALTER TABLE cannot add REFERENCES constraints.
             fk_cols = {r[3] for r in self.conn.execute("PRAGMA foreign_key_list(items)")}
             if not {"source_id", "cluster_id"} <= fk_cols:
@@ -208,6 +232,7 @@ class DB:
                       published_at INTEGER NOT NULL,
                       first_seen_at INTEGER NOT NULL,
                       content_hash INTEGER,
+                      simhash INTEGER,
                       dup_of INTEGER,
                       is_nsfw INTEGER NOT NULL DEFAULT 0,
                       UNIQUE (platform, external_id)
@@ -217,12 +242,12 @@ class DB:
                     INSERT INTO items (
                       id, source_id, lang_detected, fetched_at, cluster_id, platform, external_id, url,
                       canonical_url, author, author_url, venue, type, title, body, lang, genre, thumb_url,
-                      embed_url, hls_url, published_at, first_seen_at, content_hash, dup_of, is_nsfw
+                      embed_url, hls_url, published_at, first_seen_at, content_hash, simhash, dup_of, is_nsfw
                     )
                     SELECT
                       id, source_id, lang_detected, fetched_at, cluster_id, platform, external_id, url,
                       canonical_url, author, author_url, venue, type, title, body, lang, genre, thumb_url,
-                      embed_url, hls_url, published_at, first_seen_at, content_hash, dup_of, is_nsfw
+                      embed_url, hls_url, published_at, first_seen_at, content_hash, simhash, dup_of, is_nsfw
                     FROM items_legacy_migration
                 """)
                 self.conn.execute("DROP TABLE items_legacy_migration")
@@ -233,6 +258,74 @@ class DB:
             self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ix_items_source_ext ON items(source_id, external_id) WHERE source_id IS NOT NULL")
             self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_cluster ON items(cluster_id)")
             self.conn.execute("CREATE INDEX IF NOT EXISTS ix_fetch_log_source_time ON fetch_log(source_id, started_at)")
+            self.conn.executescript("""
+                CREATE TRIGGER IF NOT EXISTS trg_sources_rights_insert
+                BEFORE INSERT ON sources
+                WHEN NEW.rights NOT IN ('full_ok','excerpt','summary_only')
+                BEGIN SELECT RAISE(ABORT, 'invalid source rights'); END;
+                CREATE TRIGGER IF NOT EXISTS trg_sources_rights_update
+                BEFORE UPDATE OF rights ON sources
+                WHEN NEW.rights NOT IN ('full_ok','excerpt','summary_only')
+                BEGIN SELECT RAISE(ABORT, 'invalid source rights'); END;
+            """)
+            # These item-dependent tables are created after any legacy items-table rebuild.
+            # Otherwise SQLite would retarget their foreign keys to the temporary renamed table.
+            self.conn.executescript("""
+                CREATE TABLE IF NOT EXISTS embedding_queue (
+                  item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+                  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','processing','done','failed')),
+                  attempts INTEGER NOT NULL DEFAULT 0,
+                  next_attempt_at INTEGER NOT NULL DEFAULT 0,
+                  last_error TEXT,
+                  created_at INTEGER NOT NULL,
+                  updated_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_embedding_queue_pending
+                  ON embedding_queue(status,next_attempt_at,created_at);
+                CREATE TABLE IF NOT EXISTS item_embeddings (
+                  item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+                  model TEXT NOT NULL,
+                  dimensions INTEGER NOT NULL,
+                  vector_json TEXT NOT NULL,
+                  created_at INTEGER NOT NULL
+                );
+            """)
+            # Convert legacy cross-platform dup_of groups into story clusters.
+            legacy_roots = self.conn.execute(
+                "SELECT DISTINCT root.id,root.platform,root.title,root.body,root.canonical_url,root.url,"
+                "root.lang_detected,root.lang,root.genre,root.thumb_url,root.published_at,root.cluster_id "
+                "FROM items child JOIN items root ON root.id=child.dup_of "
+                "WHERE child.platform<>root.platform"
+            ).fetchall()
+            for root in legacy_roots:
+                cluster_id = root["cluster_id"]
+                if cluster_id is None:
+                    cur = self.conn.execute(
+                        "INSERT INTO clusters(created_at,updated_at,title,summary,canonical_url,lang,genre,image_url,"
+                        "last_seen_at,primary_item_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        (root["published_at"], int(time.time()), root["title"], root["body"],
+                         root["canonical_url"] or root["url"], root["lang_detected"] or root["lang"],
+                         root["genre"], root["thumb_url"], root["published_at"], root["id"]),
+                    )
+                    cluster_id = int(cur.lastrowid)
+                self.conn.execute(
+                    "UPDATE items SET cluster_id=? WHERE id=? OR dup_of=?",
+                    (cluster_id, root["id"], root["id"]),
+                )
+                self.conn.execute(
+                    "UPDATE items SET dup_of=NULL WHERE dup_of=? AND platform<>?",
+                    (root["id"], root["platform"]),
+                )
+                source_count = self.conn.execute(
+                    "SELECT COUNT(DISTINCT platform) FROM items WHERE cluster_id=?", (cluster_id,)
+                ).fetchone()[0]
+                self.conn.execute(
+                    "UPDATE clusters SET source_count=? WHERE id=?", (source_count, cluster_id)
+                )
+
+            violations = self.conn.execute("PRAGMA foreign_key_check").fetchall()
+            if violations:
+                raise sqlite3.IntegrityError(f"foreign key check failed: {len(violations)} violation(s)")
             # Fold previously collected Civil.ge rows into the unified X platform without losing IDs or snapshots.
             self.conn.execute(
                 "UPDATE items SET platform='x', external_id='civilge:' || external_id WHERE platform='civilge'"

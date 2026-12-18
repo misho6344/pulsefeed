@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
+from pathlib import Path
 
 import httpx
 
 from .collectors.base import PlatformStatus
 from .collectors.youtube import Quota
-from .config import Config
+from .config import Config, ROOT
 from .db import DB
 from .dedupe import SimhashIndex
 from .hub import Hub
@@ -33,6 +35,7 @@ class Services:
         self.status: dict[str, PlatformStatus] = {}
         self.client: httpx.AsyncClient | None = None
         self.tasks: list[asyncio.Task] = []
+        self.collectors = []
         self.seed_sources()
         self.ingestor.load_index()
 
@@ -43,34 +46,60 @@ class Services:
         for ext in cfg.reddit_sources:
             wanted.add(("reddit", ext))
             self.db.execute(
-                "INSERT INTO sources (platform, external_id, kind, poll_interval_s) VALUES ('reddit', ?, 'subreddit', ?) "
-                "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, active=1",
-                (ext, cfg.reddit_poll_s),
+                "INSERT INTO sources (platform, external_id, kind, poll_interval_s, interval_s) VALUES ('reddit', ?, 'subreddit', ?, ?) "
+                "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
+                "interval_s=excluded.interval_s, active=1",
+                (ext, cfg.reddit_poll_s, cfg.reddit_poll_s),
             )
         for region in cfg.yt_regions:
             wanted.add(("youtube", region))
             self.db.execute(
-                "INSERT INTO sources (platform, external_id, kind, poll_interval_s) VALUES ('youtube', ?, 'region', ?) "
-                "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, active=1",
-                (region, cfg.yt_discover_s),
+                "INSERT INTO sources (platform, external_id, kind, poll_interval_s, interval_s) VALUES ('youtube', ?, 'region', ?, ?) "
+                "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
+                "interval_s=excluded.interval_s, active=1",
+                (region, cfg.yt_discover_s, cfg.yt_discover_s),
             )
         for platform, accounts in (('instagram', cfg.instagram_accounts), ('x', cfg.x_accounts)):
             poll = cfg.instagram_poll_s if platform == 'instagram' else cfg.x_poll_s
             for user in accounts:
                 wanted.add((platform, user))
                 self.db.execute(
-                    "INSERT INTO sources (platform, external_id, kind, poll_interval_s) VALUES (?, ?, 'account', ?) "
-                    "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, active=1",
-                    (platform, user, poll),
+                    "INSERT INTO sources (platform, external_id, kind, poll_interval_s, interval_s) VALUES (?, ?, 'account', ?, ?) "
+                    "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
+                    "interval_s=excluded.interval_s, active=1",
+                    (platform, user, poll, poll),
                 )
-        for r in self.db.query("SELECT id, platform, external_id FROM sources WHERE active=1"):
+        for r in self.db.query("SELECT id, platform, external_id FROM sources WHERE active=1 AND platform!='rss'"):
             if (r["platform"], r["external_id"]) not in wanted:
-                self.db.execute("UPDATE sources SET active=0 WHERE id=?", (r["id"],))
+                self.db.execute("UPDATE sources SET active=0, enabled=0 WHERE id=?", (r["id"],))
+
+    def load_source_registry(self) -> None:
+        registry_path = ROOT / "config" / "sources.json"
+        registry = json.loads(registry_path.read_text(encoding="utf-8")) if registry_path.is_file() else []
+        enabled_slugs = set()
+        for source in registry:
+            slug = source["slug"]
+            interval = max(60, int(source.get("interval_s", 900)))
+            enabled = int(bool(source.get("enabled", True)))
+            if enabled:
+                enabled_slugs.add(slug)
+            self.db.execute(
+                "INSERT INTO sources (platform, external_id, kind, poll_interval_s, interval_s, slug, name, feed_url, lang, "
+                "reliability, rights, enabled, active) VALUES ('rss', ?, 'feed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
+                "interval_s=excluded.interval_s, slug=excluded.slug, name=excluded.name, feed_url=excluded.feed_url, lang=excluded.lang, "
+                "reliability=excluded.reliability, rights=excluded.rights, enabled=excluded.enabled, active=excluded.active",
+                (slug, interval, interval, slug, source["name"], source["feed_url"], source["lang"],
+                 float(source.get("reliability", 0.7)), source.get("rights", "excerpt"), enabled, enabled),
+            )
+        for row in self.db.query("SELECT id, external_id FROM sources WHERE platform='rss' AND active=1"):
+            if row["external_id"] not in enabled_slugs:
+                self.db.execute("UPDATE sources SET active=0, enabled=0 WHERE id=?", (row["id"],))
 
     # ------------------------------------------------------------------
     async def rank_and_publish(self) -> None:
-        boards = await asyncio.to_thread(self.ranker.run_once)
-        self.hub.publish(boards.hot, boards.day, boards.provisional)
+        boards = await asyncio.to_thread(self.ranker.run_multilingual_once)
+        self.hub.publish(boards.hot, boards.day, boards.provisional, boards.latest)
 
     async def ranker_loop(self) -> None:
         while True:
@@ -86,20 +115,74 @@ class Services:
         now = now or int(time.time())
         cfg = self.cfg
         cut_snap = now - cfg.snapshot_retention_days * 86400
-        cut_item = now - cfg.retention_days * 86400
+        cut_item = now - 7 * 86400
         cut_x = now - cfg.x_max_age_days * 86400
-        expired = "(platform IN ('x','civilge') AND first_seen_at < ?) OR (platform NOT IN ('x','civilge') AND first_seen_at < ?)"
+        cut_rss = now - 7 * 86400
+        cut_history = now - 30 * 86400
+        expired = (
+            "(source_id IS NOT NULL AND published_at < ?) OR "
+            "(source_id IS NULL AND ((platform IN ('x','civilge') AND first_seen_at < ?) OR "
+            "(platform NOT IN ('x','civilge') AND first_seen_at < ?)))"
+        )
+        params = (cut_rss, cut_x, cut_item)
+        expired_live = (
+            "(i.source_id IS NOT NULL AND i.published_at < ?) OR "
+            "(i.source_id IS NULL AND ((i.platform IN ('x','civilge') AND i.first_seen_at < ?) OR "
+            "(i.platform NOT IN ('x','civilge') AND i.first_seen_at < ?)))"
+        )
+        # Keep cluster snapshots and source links current before pruning their short-lived items.
+        cluster_ids = [r["cluster_id"] for r in self.db.query(
+            f"SELECT DISTINCT cluster_id FROM items WHERE cluster_id IS NOT NULL AND {expired}", params
+        )]
+        for cluster_id in cluster_ids:
+            live = self.db.query(
+                f"SELECT i.id,i.title,i.body,i.canonical_url,i.url,i.lang_detected,i.lang,i.genre,i.thumb_url,"
+                f"i.published_at,i.source_id,i.platform,i.venue,i.author,s.name AS source_name,s.lang AS source_lang,"
+                f"s.rights AS source_rights FROM items i LEFT JOIN sources s ON s.id=i.source_id "
+                f"WHERE i.cluster_id=? AND NOT ({expired_live}) ORDER BY i.published_at DESC,i.id DESC",
+                (cluster_id, *params),
+            )
+            if live:
+                sources = []
+                seen = set()
+                for item in live:
+                    key = f"source:{item['source_id']}" if item["source_id"] is not None else f"{item['platform']}:{item['venue'] or item['author'] or item['id']}"
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    sources.append({
+                        "name": item["source_name"] or item["venue"] or item["platform"],
+                        "lang": item["lang_detected"] or item["source_lang"] or item["lang"],
+                        "url": item["url"], "rights": item["source_rights"] or "full_ok",
+                    })
+                best = live[0]
+                self.db.execute(
+                    "UPDATE clusters SET primary_item_id=?,source_count=?,sources_json=?,"
+                    "title=COALESCE(?,title),summary=COALESCE(?,summary),"
+                    "canonical_url=COALESCE(?,canonical_url),lang=COALESCE(?,lang),"
+                    "genre=COALESCE(?,genre),image_url=COALESCE(?,image_url) WHERE id=?",
+                    (best["id"], len(sources), json.dumps(sources, ensure_ascii=False), best["title"], best["body"],
+                     best["canonical_url"] or best["url"], best["lang_detected"] or best["source_lang"] or best["lang"],
+                     best["genre"], best["thumb_url"], cluster_id),
+                )
+            else:
+                self.db.execute("UPDATE clusters SET primary_item_id=NULL WHERE id=?", (cluster_id,))
         with self.db.tx() as c:
             s = c.execute("DELETE FROM snapshots WHERE taken_at < ?", (cut_snap,)).rowcount
-            c.execute(f"DELETE FROM snapshots WHERE item_id IN (SELECT id FROM items WHERE {expired})", (cut_x, cut_item))
-            c.execute(f"DELETE FROM scores WHERE item_id IN (SELECT id FROM items WHERE {expired})", (cut_x, cut_item))
-            c.execute(f"UPDATE items SET dup_of=NULL WHERE dup_of IN (SELECT id FROM items WHERE {expired})", (cut_x, cut_item))
-            i = c.execute(f"DELETE FROM items WHERE {expired}", (cut_x, cut_item)).rowcount
-            # body 30 დღის შემდეგ აღარ გვჭირდება (დედუპი უკვე გაკეთებულია)
+            c.execute(f"DELETE FROM snapshots WHERE item_id IN (SELECT id FROM items WHERE {expired})", params)
+            c.execute(f"DELETE FROM scores WHERE item_id IN (SELECT id FROM items WHERE {expired})", params)
+            c.execute(f"UPDATE items SET dup_of=NULL WHERE dup_of IN (SELECT id FROM items WHERE {expired})", params)
+            i = c.execute(f"DELETE FROM items WHERE {expired}", params).rowcount
+            f = c.execute("DELETE FROM fetch_log WHERE started_at < ?", (cut_history,)).rowcount
+            k = c.execute(
+                "DELETE FROM clusters WHERE updated_at < ? AND NOT EXISTS "
+                "(SELECT 1 FROM items WHERE items.cluster_id=clusters.id)", (cut_history,)
+            ).rowcount
         pruned = self.index.prune(now - DEDUPE_LOOKBACK_S)
         self.hub.cleanup()
         self.db.execute("PRAGMA wal_checkpoint(PASSIVE)")
-        return {"snapshots_deleted": s, "items_deleted": i, "index_pruned": pruned}
+        return {"snapshots_deleted": s, "items_deleted": i, "fetch_logs_deleted": f,
+                "clusters_deleted": k, "index_pruned": pruned}
 
     async def maintenance_loop(self) -> None:
         while True:
@@ -114,7 +197,7 @@ class Services:
 
     # ------------------------------------------------------------------
     async def start(self, with_collectors: bool = True) -> None:
-        from .collectors.civilge import CivilGeCollector
+        from .collectors.rss import RSSCollector
         from .collectors.demo import DemoCollector
         from .collectors.instagram import InstagramCollector
         from .collectors.reddit import RedditCollector
@@ -122,6 +205,7 @@ class Services:
         from .collectors.youtube import YouTubeCollector
 
         self.client = httpx.AsyncClient(follow_redirects=True, headers={"Accept-Encoding": "gzip"})
+        self.load_source_registry()
         await self.rank_and_publish()      # რესტარტის შემდეგ დაფა მაშინვე ივსება ბაზიდან
         self.tasks = [
             asyncio.create_task(self.ranker_loop(), name="ranker"),
@@ -131,13 +215,35 @@ class Services:
             if self.cfg.demo:
                 collectors = [DemoCollector(self)]
             else:
-                collectors = [YouTubeCollector(self), RedditCollector(self), CivilGeCollector(self)]
+                collectors = [YouTubeCollector(self), RedditCollector(self)]
+                for source in self.db.query("SELECT * FROM sources WHERE platform='rss' AND active=1 AND enabled=1 ORDER BY slug"):
+                    collectors.append(RSSCollector(self, source))
                 if self.cfg.instagram_accounts:
                     collectors.append(InstagramCollector(self))
                 if self.cfg.x_accounts:
                     collectors.append(XCollector(self))
+            self.collectors = collectors
             for col in collectors:
                 self.tasks.append(asyncio.create_task(col.run_forever(), name=f"collector-{col.platform}"))
+
+    async def refresh_once(self) -> dict:
+        """Run only RSS cycles on the external schedule; social collectors keep their existing cadence."""
+        if self.client is None:
+            self.client = httpx.AsyncClient(follow_redirects=True, headers={"Accept-Encoding": "gzip"})
+        rss_collectors = [col for col in self.collectors if col.platform.startswith("rss:")]
+        async def run(col):
+            lock = getattr(col, "_cycle_lock", None)
+            if lock is None:
+                return await col.cycle()
+            async with lock:
+                return await col.cycle()
+        results = await asyncio.gather(*(run(col) for col in rss_collectors), return_exceptions=True)
+        await self.rank_and_publish()
+        return {
+            "collectors": len(results),
+            "succeeded": sum(1 for value in results if not isinstance(value, Exception)),
+            "failed": sum(1 for value in results if isinstance(value, Exception)),
+        }
 
     async def stop(self) -> None:
         for t in self.tasks:

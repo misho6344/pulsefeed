@@ -146,6 +146,20 @@ def test_quota_resets_on_new_pacific_day(db):
     assert q.spend(60, now=d1 + 2 * 86400)
 
 
+def test_youtube_quota_is_persisted_in_dedicated_table(db):
+    q = Quota(db, 100)
+    now = 1_800_000_000
+    assert q.spend(25, now=now)
+    assert q.spend_search(now=now)
+    daily = db.one("SELECT units FROM quota_usage WHERE service='youtube'")["units"]
+    search = db.one("SELECT units FROM quota_usage WHERE service='youtube_search'")["units"]
+    assert daily == 25
+    assert search == 1
+    # Legacy meta mirrors remain for backward compatibility with existing code/tests.
+    assert db.get_meta("yt_quota_used") == "25"
+    assert db.get_meta("yt_search_quota_used") == "1"
+
+
 def test_reddit_cycle_fetches_arctic_shift_and_deduplicates(cfg):
     calls = []
 

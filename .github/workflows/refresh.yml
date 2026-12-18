@@ -1,0 +1,48 @@
+name: scheduled-refresh
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: pulsefeed-scheduled-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Trigger background refresh
+        env:
+          PULSEFEED_URL: ${{ secrets.PULSEFEED_URL }}
+          PULSEFEED_REFRESH_SECRET: ${{ secrets.PULSEFEED_REFRESH_SECRET }}
+        run: |
+          if [ -z "$PULSEFEED_URL" ] || [ -z "$PULSEFEED_REFRESH_SECRET" ]; then
+            echo "::notice::Configure PULSEFEED_URL and PULSEFEED_REFRESH_SECRET repository secrets."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error --retry 3 --retry-all-errors --retry-delay 5 --max-time 25 \
+            --request POST "${PULSEFEED_URL%/}/internal/refresh" \
+            --header "X-PulseFeed-Secret: $PULSEFEED_REFRESH_SECRET" \
+            --header "Accept: application/json"
+
+      - name: Trigger optional multilingual embedding batch
+        env:
+          PULSEFEED_URL: ${{ secrets.PULSEFEED_URL }}
+          PULSEFEED_REFRESH_SECRET: ${{ secrets.PULSEFEED_REFRESH_SECRET }}
+          PULSEFEED_EMBEDDINGS_ENABLED: ${{ secrets.PULSEFEED_EMBEDDINGS_ENABLED }}
+        run: |
+          if [ "$PULSEFEED_EMBEDDINGS_ENABLED" != "true" ]; then
+            echo "Embedding batch is disabled."
+            exit 0
+          fi
+          if [ -z "$PULSEFEED_URL" ] || [ -z "$PULSEFEED_REFRESH_SECRET" ]; then
+            echo "::notice::Configure PULSEFEED_URL and PULSEFEED_REFRESH_SECRET first."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error --max-time 25 \
+            --request POST "${PULSEFEED_URL%/}/internal/embeddings" \
+            --header "X-PulseFeed-Secret: $PULSEFEED_REFRESH_SECRET" \
+            --header "Accept: application/json"

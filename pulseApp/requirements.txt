@@ -2,3 +2,5 @@ fastapi==0.168.1
 uvicorn[standard]==0.54.0
 httpx==0.29.0
 tzdata
+
+curl_cffi>=0.7.4,<1.0
