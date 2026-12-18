@@ -92,9 +92,9 @@ class R2SQLiteBackup:
         error = response.get("Error") or {}
         code = str(error.get("Code", ""))
         status = (response.get("ResponseMetadata") or {}).get("HTTPStatusCode")
-        return code in {"404", "NoSuchKey", "NotFound"} and code != "NoSuchBucket" or (
-            status == 404 and code != "NoSuchBucket"
-        )
+        if code == "NoSuchBucket":
+            return False
+        return code in {"404", "NoSuchKey", "NotFound"} or status == 404
 
     def restore_if_missing(self, database_path: str | Path) -> bool:
         """Restore the remote snapshot only when no non-empty local DB exists.
@@ -129,11 +129,15 @@ class R2SQLiteBackup:
             finally:
                 body.close()
 
+            check = None
             try:
-                with sqlite3.connect(str(temporary_path)) as check:
-                    result = check.execute("PRAGMA quick_check").fetchone()
+                check = sqlite3.connect(str(temporary_path))
+                result = check.execute("PRAGMA quick_check").fetchone()
             except sqlite3.DatabaseError as exc:
                 raise RuntimeError("The SQLite snapshot downloaded from R2 is invalid") from exc
+            finally:
+                if check is not None:
+                    check.close()
             if not result or result[0] != "ok":
                 raise RuntimeError("The SQLite snapshot downloaded from R2 failed quick_check")
 
