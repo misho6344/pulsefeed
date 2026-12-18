@@ -117,13 +117,13 @@ class Services:
         cut_rss = now - 7 * 86400
         cut_history = now - 30 * 86400
         expired = (
-            "(source_id IS NOT NULL AND COALESCE(fetched_at,first_seen_at) < ?) OR "
+            "(source_id IS NOT NULL AND published_at < ?) OR "
             "(source_id IS NULL AND ((platform IN ('x','civilge') AND first_seen_at < ?) OR "
             "(platform NOT IN ('x','civilge') AND first_seen_at < ?)))"
         )
         params = (cut_rss, cut_x, cut_item)
         expired_live = (
-            "(i.source_id IS NOT NULL AND COALESCE(i.fetched_at,i.first_seen_at) < ?) OR "
+            "(i.source_id IS NOT NULL AND i.published_at < ?) OR "
             "(i.source_id IS NULL AND ((i.platform IN ('x','civilge') AND i.first_seen_at < ?) OR "
             "(i.platform NOT IN ('x','civilge') AND i.first_seen_at < ?)))"
         )
