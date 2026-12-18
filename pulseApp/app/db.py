@@ -252,6 +252,19 @@ class DB:
             self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ix_items_source_ext ON items(source_id, external_id) WHERE source_id IS NOT NULL")
             self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_cluster ON items(cluster_id)")
             self.conn.execute("CREATE INDEX IF NOT EXISTS ix_fetch_log_source_time ON fetch_log(source_id, started_at)")
+            self.conn.executescript("""
+                CREATE TRIGGER IF NOT EXISTS trg_sources_rights_insert
+                BEFORE INSERT ON sources
+                WHEN NEW.rights NOT IN ('full_ok','excerpt','summary_only')
+                BEGIN SELECT RAISE(ABORT, 'invalid source rights'); END;
+                CREATE TRIGGER IF NOT EXISTS trg_sources_rights_update
+                BEFORE UPDATE OF rights ON sources
+                WHEN NEW.rights NOT IN ('full_ok','excerpt','summary_only')
+                BEGIN SELECT RAISE(ABORT, 'invalid source rights'); END;
+            """)
+            violations = self.conn.execute("PRAGMA foreign_key_check").fetchall()
+            if violations:
+                raise sqlite3.IntegrityError(f"foreign key check failed: {len(violations)} violation(s)")
             # Fold previously collected Civil.ge rows into the unified X platform without losing IDs or snapshots.
             self.conn.execute(
                 "UPDATE items SET platform='x', external_id='civilge:' || external_id WHERE platform='civilge'"
