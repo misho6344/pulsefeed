@@ -45,6 +45,8 @@ def merge_story_clusters(db, item_id: int, match_id: int, now: int | None = None
             return None
         if (current["lang_detected"] or current["lang"]) not in {"ka", "ru", "en"}:
             return None
+        if (matched["lang_detected"] or matched["lang"]) not in {"ka", "ru", "en"}:
+            return None
         target = int(matched["cluster_id"]) if matched["cluster_id"] is not None else Ingestor._ensure_cluster(conn, match_id, now)
         old = int(current["cluster_id"]) if current["cluster_id"] is not None else Ingestor._ensure_cluster(conn, item_id, now)
         if old != target:
