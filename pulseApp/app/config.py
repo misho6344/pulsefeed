@@ -32,6 +32,20 @@ def _load_dotenv(path: Path) -> dict[str, str]:
     return out
 
 
+def _read_api_key(path: Path) -> str:
+    """Read the repository's plain-text API key file, or a KEY=value line."""
+    if not path.is_file():
+        return ""
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        value = line.strip()
+        if not value or value.startswith("#"):
+            continue
+        if value.startswith("YT_API_KEY="):
+            value = value.partition("=")[2].strip().strip('"').strip("'")
+        return value
+    return ""
+
+
 def _bool(v: str) -> bool:
     return v.strip().lower() in ("1", "true", "yes", "on")
 
@@ -129,7 +143,7 @@ def load_config(**overrides) -> Config:
         embedding_api_url=g("EMBEDDING_API_URL", "").strip(),
         embedding_api_key=g("EMBEDDING_API_KEY", "").strip(),
         embedding_model=g("EMBEDDING_MODEL", "intfloat/multilingual-e5-small").strip(),
-        yt_api_key=g("YT_API_KEY", "").strip(),
+        yt_api_key=g("YT_API_KEY", "").strip() or _read_api_key(ROOT / "api"),
         yt_regions=_csv(g("YT_REGIONS", "US,GB,DE,IN,BR,GE")),
         yt_daily_budget=int(g("YT_DAILY_BUDGET", "9000")),
         yt_discover_s=int(g("YT_DISCOVER_S", "600")),

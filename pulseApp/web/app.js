@@ -57,13 +57,13 @@
     if (s < 86400) return Math.floor(s / 3600) + T.h + " " + T.ago;
     return Math.floor(s / 86400) + T.d + " " + T.ago;
   }
-  var PLATFORM_NAME = { youtube: "YouTube", reddit: "Reddit", instagram: "Instagram", x: "X", civilge: "X", rss: "News" };
+  var PLATFORM_NAME = { youtube: "YouTube", reddit: "Reddit", instagram: "Instagram", x: "X", civilge: "X", rss: "X" };
 
   // ---------- მდგომარეობა -------------------------------------------
   var prefs = store("pf_prefs") || {};
   var state = {
     board: prefs.board === "latest" ? "latest" : "hot",
-    platforms: Array.isArray(prefs.platforms) ? prefs.platforms.map(function (p) { return p === "civilge" ? "x" : p; }).filter(function (p) { return PLATFORM_NAME[p]; }) : [],
+    platforms: Array.isArray(prefs.platforms) ? prefs.platforms.map(function (p) { return p === "civilge" || p === "rss" ? "x" : p; }).filter(function (p) { return PLATFORM_NAME[p]; }) : [],
     type: prefs.type || "", lang: prefs.lang || "", genre: prefs.genre || "",
     paused: false,
     head: [], tail: [], next: null, items: new Map(),
@@ -345,39 +345,25 @@
     if (detail.thumb_url) {
       var image = el("img", "post-detail-image");
       image.loading = "lazy"; image.decoding = "async";
-      image.alt = detail.title || "Article image";
+      image.alt = detail.title || "X post";
       image.referrerPolicy = "no-referrer";
       image.src = detail.thumb_url;
       content.appendChild(image);
     }
     var meta = el("p", "post-detail-meta");
-    meta.textContent = [detail.source_name || detail.venue || "News", detail.lang || detail.source_lang || "",
+    meta.textContent = [detail.source_name || detail.venue || "X", detail.lang || detail.source_lang || "",
       detail.published_at ? ago(detail.published_at) : ""].filter(Boolean).join(" · ");
     content.appendChild(meta);
     content.appendChild(el("p", "post-detail-text", detail.body || detail.title || T.noArchivedText));
     var sources = Array.isArray(detail.sources) ? detail.sources : [];
     if (sources.length) {
-      content.appendChild(el("p", "post-detail-meta", T.sources + ":"));
-      sources.forEach(function (source) {
-        var href = safeHref(source.url);
-        if (!href) return;
-        var link = el("a", "post-detail-source", source.name || href);
-        link.href = href; link.target = "_blank"; link.rel = "noopener noreferrer";
-        content.appendChild(link);
-        content.appendChild(document.createTextNode(" "));
-      });
-    } else {
-      var href = safeHref(detail.url);
-      if (href) {
-        var link = el("a", "post-detail-source", detail.source_name || T.sources);
-        link.href = href; link.target = "_blank"; link.rel = "noopener noreferrer";
-        content.appendChild(link);
-      }
+      content.appendChild(el("p", "post-detail-meta", T.sources + ": " +
+        sources.map(function (source) { return source.name; }).filter(Boolean).join(" · ")));
     }
   }
 
   function openArticle(item) {
-    var title = item.title || "News";
+    var title = item.title || "X";
     $("post-dialog-title").textContent = title;
     $("post-dialog-content").textContent = T.loadingPost;
     if (!postDialog.open) postDialog.showModal();
@@ -502,14 +488,14 @@
 
     var body = el("div", "body");
     var meta = el("div", "meta");
-    var badge = el("span", "badge " + it.platform);
+    var badge = el("span", "badge " + (it.platform === "rss" ? "x" : it.platform));
     badge.appendChild(el("i"));
     badge.appendChild(document.createTextNode(PLATFORM_NAME[it.platform] || it.platform));
     meta.appendChild(badge);
     if (it.venue) meta.appendChild(el("span", null, it.venue));
     if (it.author) {
       var ah = safeHref(it.author_url);
-      if (ah && it.platform !== "x") { var a = el("a", null, it.author); a.href = ah; a.target = "_blank"; a.rel = "noopener noreferrer"; meta.appendChild(a); }
+      if (ah && it.platform !== "x" && it.platform !== "rss") { var a = el("a", null, it.author); a.href = ah; a.target = "_blank"; a.rel = "noopener noreferrer"; meta.appendChild(a); }
       else meta.appendChild(el("span", null, it.author));
     }
     var age = el("span", "age", ago(it.published_at));
@@ -524,12 +510,12 @@
     var h = el("h2", "title");
     if (href) {
       var l = el("a", null, it.title || href);
-      if (it.platform === "x") {
+      if (it.platform === "x" || it.platform === "rss") {
         l.href = "#";
-        l.addEventListener("click", function (ev) { ev.preventDefault(); openXPost(it); });
-      } else if (it.platform === "rss") {
-        l.href = "#";
-        l.addEventListener("click", function (ev) { ev.preventDefault(); openArticle(it); });
+        l.addEventListener("click", function (ev) {
+          ev.preventDefault();
+          if (it.platform === "rss") openArticle(it); else openXPost(it);
+        });
       } else {
         l.href = href; l.target = "_blank"; l.rel = "noopener noreferrer";
         if (it.platform === "reddit") l.addEventListener("click", function (ev) { ev.preventDefault(); openRedditPost(it); });
@@ -553,19 +539,7 @@
       detailButton.addEventListener("click", function () { openRedditPost(it); });
       body.appendChild(detailButton);
     }
-    if (it.platform === "rss") {
-      if (it.body) {
-        var articlePreview = el("p", "post-preview");
-        var cleanArticle = String(it.body).replace(/\s+/g, " ").trim();
-        articlePreview.textContent = cleanArticle.length > 260 ? cleanArticle.slice(0, 257) + "…" : cleanArticle;
-        body.appendChild(articlePreview);
-      }
-      var readButton = el("button", "ghost post-open", T.readStory);
-      readButton.type = "button";
-      readButton.addEventListener("click", function () { openArticle(it); });
-      body.appendChild(readButton);
-    }
-    if (it.platform === "x") {
+    if (it.platform === "rss" || it.platform === "x") {
       if (it.body) {
         var preview = el("p", "post-preview");
         var cleanPreview = String(it.body).replace(/\s+/g, " ").trim();
@@ -574,7 +548,9 @@
       }
       var xDetailButton = el("button", "ghost post-open", T.viewPost);
       xDetailButton.type = "button";
-      xDetailButton.addEventListener("click", function () { openXPost(it); });
+      xDetailButton.addEventListener("click", function () {
+        if (it.platform === "rss") openArticle(it); else openXPost(it);
+      });
       body.appendChild(xDetailButton);
     }
 

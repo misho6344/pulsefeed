@@ -26,6 +26,16 @@ def test_multilingual_schema_has_source_and_item_metadata(tmp_path):
         db.close()
 
 
+def test_repository_api_key_file_reader_supports_plain_and_env_formats(tmp_path):
+    from app.config import _read_api_key
+
+    key_file = tmp_path / "api"
+    key_file.write_text("test-key-value\n", encoding="utf-8")
+    assert _read_api_key(key_file) == "test-key-value"
+    key_file.write_text("YT_API_KEY=another-test-key\n", encoding="utf-8")
+    assert _read_api_key(key_file) == "another-test-key"
+
+
 def test_source_external_id_partial_unique_index_and_null_compatibility(tmp_path):
     db = DB(str(tmp_path / "indexes.db"))
     try:
