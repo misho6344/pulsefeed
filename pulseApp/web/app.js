@@ -937,3 +937,17 @@
   loadFeed().then(connect);
   loadPlatforms();
 })();
+
+
+/* Responsive filter disclosure: expanded on desktop, tucked away on phones. */
+(function () {
+  var disclosure = document.querySelector(".mobile-filter-disclosure");
+  if (!disclosure || !window.matchMedia) return;
+  var mobile = window.matchMedia("(max-width: 640px)");
+  function syncDisclosure(event) {
+    disclosure.open = !event.matches;
+  }
+  syncDisclosure(mobile);
+  if (mobile.addEventListener) mobile.addEventListener("change", syncDisclosure);
+  else if (mobile.addListener) mobile.addListener(syncDisclosure);
+})();
