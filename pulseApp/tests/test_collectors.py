@@ -51,7 +51,7 @@ def test_youtube_cycle_discovers_refreshes_and_spends_quota(cfg):
     assert n == 6 and col.status.extra["quota_used"] == 3
 
 
-def test_youtube_georgia_search_discovers_and_hydrates_popular_videos(cfg):
+def test_youtube_georgia_search_discovers_and_hydrates_targeted_videos(cfg):
     calls = []
 
     def handler(req):
@@ -75,9 +75,10 @@ def test_youtube_georgia_search_discovers_and_hydrates_popular_videos(cfg):
     search_path, search = calls[0]
     assert search_path == "/youtube/v3/search"
     assert search["regionCode"] == "GE" and search["relevanceLanguage"] == "ka"
-    assert search["order"] == "viewCount" and search["type"] == "video"
-    assert search["videoEmbeddable"] == "true"
-    assert "საქართველო" in search["q"] and search["maxResults"] == "50"
+    assert search["order"] == "date" and search["type"] == "video"
+    assert search["q"] == "ქართული"
+    assert "videoEmbeddable" not in search
+    assert search["maxResults"] == "50"
     assert calls[1][0] == "/youtube/v3/videos" and calls[1][1]["id"] == "abc123XYZ_-"
     row = svc.db.one("SELECT venue, views, likes, comments FROM items JOIN snapshots ON items.id=snapshots.item_id WHERE external_id='abc123XYZ_-'")
     assert row["venue"] == "საქართველო · YouTube ძიება"
