@@ -45,7 +45,7 @@ Instagram და X ცალკე, ექსპერიმენტული �
 - ნახვები: Instagram-ზე მხოლოდ ვიდეოსთვის; X-ის საჯარო syndication პასუხი ზოგიერთ პოსტზე views/likes/comments/shares მეტრიკებს აბრუნებს, თუმცა გარანტირებული არ არის.
 - მოთხოვნები გადის იმავე `fetch_with_policy`-ით: retry, backoff, Retry-After. ჩავარდნა ჩანს დაფის `/api/v1/platforms`-ზე.
 
-**რისკი:** Instagram-ისა და X-ის საჯარო წყაროები არაოფიციალურია; mirror-ები შეიძლება დროებით გაითიშოს ან IP შეზღუდოს. X-ის RSS აღმოჩენა და syndication მეტრიკები დამოუკიდებლად ფერხდება; ამიტომ Civil.ge RSS ინარჩუნებს სტატიებს X-ის ერთიან ნაკადში. X/Civil.ge პოსტები PulseFeed-ის შიდა დეტალურ ფანჯარაში იხსნება. Instagram-ის პარსინგის ფორმატი კვლავ შეიძლება შეიცვალოს.
+**რისკი:** Instagram-ისა და X-ის საჯარო წყაროები არაოფიციალურია; mirror-ები შეიძლება დროებით გაითიშოს ან IP შეზღუდოს. X-ის RSS აღმოჩენა და syndication მეტრიკები დამოუკიდებლად ფერხდება. Civil.ge ცალკე ქართული და ინგლისური RSS წყაროა და X-ის engagement normalization-ში აღარ შედის. X პოსტები და RSS სტატიები PulseFeed-ის შიდა Reader-ში იხსნება. Instagram-ის პარსინგის ფორმატი კვლავ შეიძლება შეიცვალოს.
 
 ## ტესტები
 `pip install -r requirements-dev.txt` და `python -m pytest -q tests`.
