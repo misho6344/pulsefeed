@@ -122,7 +122,7 @@ def parse_feed(xml: str, source: dict, now: int | None = None) -> list[RawItem]:
                 "guid": _text(node, "guid", "id"),
                 "date": _text(node, "pubdate", "published", "updated", "date", "issued"),
                 "title": _text(node, "title"),
-                "content": "".join((_child(node, "encoded", "content", "description", "summary") or ET.Element("empty")).itertext()),
+                "content": "".join((_child(node, "encoded", "content", "description", "summary") if _child(node, "encoded", "content", "description", "summary") is not None else ET.Element("empty")).itertext()),
                 "author": _text(node, "creator", "author", "name"),
                 "images": [
                     child.attrib.get("url") for child in node.iter()
