@@ -138,8 +138,8 @@ class Ranker:
                 source_map.setdefault(source_key, {
                     "name": "Civil.ge" if legacy_civilge else item["source_name"] or item["venue"] or item["platform"],
                     "lang": item["lang_detected"] or item["source_lang"] or item["lang"],
-                    "url": item["url"],
-                    "rights": item["source_rights"] or "full_ok",
+                    "url": (item["canonical_url"] or item["url"]) if legacy_civilge else item["url"],
+                    "rights": item["source_rights"] or ("excerpt" if legacy_civilge else "full_ok"),
                 })
             cluster_bonus = 0.08 * math.log2(1 + len(source_map))
             card_score = max_score + cluster_bonus
