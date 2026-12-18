@@ -77,7 +77,8 @@ class EmbeddingWorker:
             "SELECT q.item_id,i.title,i.body,i.source_id,i.platform,i.lang_detected,i.lang "
             "FROM embedding_queue q JOIN items i ON i.id=q.item_id "
             "WHERE (q.status IN ('pending','failed') AND q.next_attempt_at<=?) "
-            "OR NOT EXISTS (SELECT 1 FROM item_embeddings e WHERE e.item_id=q.item_id AND e.model=?) "
+            "OR (q.status='done' AND NOT EXISTS (SELECT 1 FROM item_embeddings e "
+            "WHERE e.item_id=q.item_id AND e.model=?)) "
             "ORDER BY q.created_at LIMIT ?",
             (now, cfg.embedding_model, max(1, min(64, batch_size))),
         )
@@ -148,7 +149,7 @@ class EmbeddingWorker:
             for item_id in ids:
                 self.svc.db.execute(
                     "UPDATE embedding_queue SET status='failed',attempts=attempts+1,next_attempt_at=?,"
-                    "last_error=?,updated_at=? WHERE item_id=?",
+                    "last_error=?,updated_at=? WHERE item_id=? AND status='processing'",
                     (retry_at, message, int(time.time()), item_id),
                 )
             log.warning("embedding batch failed: %s", message)
