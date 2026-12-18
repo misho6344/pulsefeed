@@ -91,6 +91,7 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
     app.state.svc = svc
     app.state.probe = None
     app.state.refresh_task = None
+    app.state.embedding_task = None
     app.add_middleware(SecurityHeaders)
 
     async def rate_limit(request: Request) -> None:
@@ -166,6 +167,29 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
             except Exception:
                 log.exception("scheduled refresh failed")
         app.state.refresh_task = asyncio.create_task(run_refresh(), name="scheduled-refresh")
+        return JSONResponse({"status": "accepted"}, status_code=202, headers={"Cache-Control": "no-store"})
+
+    @app.post("/internal/embeddings")
+    async def internal_embeddings(request: Request):
+        if not cfg.refresh_secret:
+            raise HTTPException(503, "scheduled refresh is not configured")
+        if not cfg.embedding_api_url:
+            raise HTTPException(503, "embedding provider is not configured")
+        supplied = request.headers.get("x-pulsefeed-secret", "")
+        if not hmac.compare_digest(supplied, cfg.refresh_secret):
+            raise HTTPException(401, "unauthorized")
+        current = app.state.embedding_task
+        if current is not None and not current.done():
+            return JSONResponse({"status": "already_running"}, status_code=202)
+        async def run_embeddings():
+            try:
+                from .embeddings import EmbeddingWorker
+                result = await EmbeddingWorker(svc).process_once()
+                if result.get("processed", 0):
+                    await svc.rank_and_publish()
+            except Exception:
+                log.exception("embedding batch failed")
+        app.state.embedding_task = asyncio.create_task(run_embeddings(), name="embedding-batch")
         return JSONResponse({"status": "accepted"}, status_code=202, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/v1/item/{item_id}", dependencies=[Depends(rate_limit)])
