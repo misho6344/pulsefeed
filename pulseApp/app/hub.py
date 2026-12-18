@@ -6,7 +6,8 @@ import time
 from collections import defaultdict, deque
 
 ALIASES = {"yt": "youtube", "rd": "reddit", "ig": "instagram", "tw": "x", "x": "x",
-           "youtube": "youtube", "reddit": "reddit", "instagram": "instagram", "civilge": "x", "civil.ge": "x"}
+           "youtube": "youtube", "reddit": "reddit", "instagram": "instagram",
+           "civilge": "x", "civil.ge": "x", "rss": "x", "news": "x"}
 
 
 def parse_platforms(value: str | None) -> set[str] | None:
@@ -48,7 +49,9 @@ class Hub:
             return lst
         out = []
         for e in lst:
-            if platforms is not None and e["platform"] not in platforms:
+            if platforms is not None and e["platform"] not in platforms and not (
+                "x" in platforms and e["platform"] == "rss"
+            ):
                 continue
             if itype and e["type"] != itype:
                 continue
@@ -72,13 +75,15 @@ class Hub:
                 source.get("lang") or "none" for source in e.get("sources", [])
             }
             checks = {
-                "platform": platforms is None or e["platform"] in platforms,
+                "platform": platforms is None or e["platform"] in platforms or (
+                    "x" in platforms and e["platform"] == "rss"
+                ),
                 "type": not itype or e["type"] == itype,
                 "lang": not lang or lang in languages,
                 "genre": not genre or e.get("genre") == genre,
             }
             values = {
-                "platform": {e["platform"]}, "type": {e["type"]},
+                "platform": {"x" if e["platform"] == "rss" else e["platform"]}, "type": {e["type"]},
                 "lang": languages, "genre": {e.get("genre") or "other"},
             }
             for dim in out:
