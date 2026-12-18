@@ -87,7 +87,7 @@ class Services:
                 "INSERT INTO sources (platform, external_id, kind, poll_interval_s, interval_s, slug, name, feed_url, lang, "
                 "reliability, rights, enabled, active) VALUES ('rss', ?, 'feed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
-                "slug=excluded.slug, name=excluded.name, feed_url=excluded.feed_url, lang=excluded.lang, "
+                "interval_s=excluded.interval_s, slug=excluded.slug, name=excluded.name, feed_url=excluded.feed_url, lang=excluded.lang, "
                 "reliability=excluded.reliability, rights=excluded.rights, enabled=excluded.enabled, active=excluded.active",
                 (slug, interval, interval, slug, source["name"], source["feed_url"], source["lang"],
                  float(source.get("reliability", 0.7)), source.get("rights", "excerpt"), enabled, enabled),
@@ -216,7 +216,7 @@ class Services:
                 collectors = [DemoCollector(self)]
             else:
                 collectors = [YouTubeCollector(self), RedditCollector(self)]
-                for source in self.db.query("SELECT *, poll_interval_s AS interval_s FROM sources WHERE platform='rss' AND active=1 AND enabled=1 ORDER BY slug"):
+                for source in self.db.query("SELECT * FROM sources WHERE platform='rss' AND active=1 AND enabled=1 ORDER BY slug"):
                     collectors.append(RSSCollector(self, source))
                 if self.cfg.instagram_accounts:
                     collectors.append(InstagramCollector(self))
