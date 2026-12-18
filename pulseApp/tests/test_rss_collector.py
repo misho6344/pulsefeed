@@ -4,6 +4,8 @@ from email.utils import formatdate
 
 from app.collectors.rss import parse_feed
 from app.models import RawItem, canonicalize_url
+from app.config import Config
+from app.services import Services
 from tests.conftest import NOW
 
 
@@ -152,3 +154,72 @@ def test_multilingual_ranker_returns_one_cluster_card_for_multiple_publishers(st
     assert len(card["sources"]) == 2
     assert card["cluster_id"] is not None
     assert card["score"] > 0
+
+
+
+def test_source_registry_loads_outside_social_seed_sources(tmp_path):
+    svc = Services(Config(db_path=str(tmp_path / "registry.db"), reddit_sources=("a/hot",), yt_regions=("US",)))
+    try:
+        # Legacy source seeding remains limited to the existing social collectors.
+        assert svc.db.one("SELECT COUNT(*) c FROM sources WHERE active=1")["c"] == 2
+        svc.seed_rss_sources()
+        assert svc.db.one("SELECT COUNT(*) c FROM sources WHERE platform='rss' AND active=1")["c"] == 13
+        langs = {row["lang"] for row in svc.db.query(
+            "SELECT DISTINCT lang FROM sources WHERE platform='rss' AND active=1"
+        )}
+        assert langs == {"ka", "ru", "en"}
+        assert svc.db.one(
+            "SELECT COUNT(*) c FROM sources WHERE platform='rss' AND active=1 AND rights='excerpt'"
+        )["c"] == 13
+        svc.seed_sources()
+        assert svc.db.one("SELECT COUNT(*) c FROM sources WHERE platform='rss' AND active=1")["c"] == 13
+    finally:
+        svc.db.close()
+
+
+def test_rss_items_and_fetch_logs_have_separate_retention(stack):
+    db = stack["db"]
+    db.execute(
+        "INSERT INTO sources(platform,external_id,kind,poll_interval_s,slug,name,feed_url,lang,rights) "
+        "VALUES('rss','retention','feed',900,'retention','Retention','https://retention.example/feed','en','excerpt')"
+    )
+    source_id = db.one("SELECT id FROM sources WHERE slug='retention'")["id"]
+    cluster = db.execute(
+        "INSERT INTO clusters(created_at,updated_at,title,summary,canonical_url,last_seen_at) "
+        "VALUES(?,?,?,?,?,?)",
+        (NOW - 20 * 86400, NOW - 20 * 86400, "Old cluster", "Summary", "https://retention.example/story", NOW - 8 * 86400),
+    ).lastrowid
+    item = db.execute(
+        "INSERT INTO items(source_id,cluster_id,platform,external_id,url,canonical_url,type,title,body,published_at,first_seen_at,fetched_at) "
+        "VALUES(?,?,'rss','retention:1','https://retention.example/story','https://retention.example/story',"
+        "'post','Old item','Old body',?,?,?)",
+        (source_id, cluster, NOW - 8 * 86400, NOW - 8 * 86400, NOW - 8 * 86400),
+    ).lastrowid
+    db.execute(
+        "INSERT INTO fetch_log(source_id,started_at,finished_at,status) VALUES(?,?,?,'ok')",
+        (source_id, NOW - 31 * 86400, NOW - 31 * 86400),
+    )
+    info = stack["ranker"].db  # exercise maintenance through the service owning this DB
+    from app.services import Services
+    svc = Services(stack["cfg"])
+    svc.db.close()
+    # Use a lightweight service object without re-opening the test DB.
+    class Holder:
+        pass
+    holder = Holder()
+    holder.cfg = stack["cfg"]
+    holder.db = db
+    holder.index = stack["index"]
+    from app.hub import Hub
+    holder.hub = Hub()
+    from app.services import Services
+    maintenance = Services.__new__(Services)
+    maintenance.cfg = stack["cfg"]
+    maintenance.db = db
+    maintenance.index = stack["index"]
+    maintenance.hub = holder.hub
+    result = maintenance.maintenance_sync(now=NOW)
+    assert result["items_deleted"] == 1
+    assert result["fetch_logs_deleted"] == 1
+    assert db.one("SELECT COUNT(*) c FROM clusters WHERE id=?", (cluster,))["c"] == 1
+    assert db.one("SELECT primary_item_id FROM clusters WHERE id=?", (cluster,))["primary_item_id"] is None
