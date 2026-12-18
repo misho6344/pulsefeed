@@ -126,7 +126,9 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
         platforms: str | None = Query(None, max_length=100),
         itype: Literal["video", "photo", "post", "text"] | None = Query(None, alias="type"),
         lang: str | None = Query(None, max_length=8),
+        language: str | None = Query(None, max_length=8),
         genre: Genre | None = None,
+        topic: Genre | None = None,
         cursor: str | None = Query(None, max_length=20),
         limit: int = Query(cfg.page_size, ge=1, le=cfg.page_size),
     ):
@@ -135,14 +137,16 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
             if not cursor.isdigit():
                 raise HTTPException(422, "bad cursor")
             offset = int(cursor)
-        lst = svc.hub.filtered(board, parse_platforms(platforms), itype, lang, genre)
+        lang_filter = language or lang
+        genre_filter = topic or genre
+        lst = svc.hub.filtered(board, parse_platforms(platforms), itype, lang_filter, genre_filter)
         page = lst[offset: offset + limit]
         nxt = str(offset + limit) if offset + limit < len(lst) else None
         response.headers["Cache-Control"] = "public, max-age=5"
         return {
             "items": page, "next_cursor": nxt, "generated_at": svc.hub.generated_at,
             "gen": svc.hub.gen, "total": len(lst),
-            "facets": svc.hub.facets(board, parse_platforms(platforms), itype, lang, genre),
+            "facets": svc.hub.facets(board, parse_platforms(platforms), itype, lang_filter, genre_filter),
             "provisional": board == "hot" and any(e["provisional"] for e in lst[:cfg.page_size]),
         }
 
@@ -248,12 +252,16 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
     @app.get("/api/v1/stream")
     async def stream(
         request: Request,
-        board: Literal["hot", "day"] = "hot",
+        board: Literal["hot", "day", "latest"] = "hot",
         platforms: str | None = Query(None, max_length=100),
         itype: Literal["video", "photo", "post", "text"] | None = Query(None, alias="type"),
         lang: str | None = Query(None, max_length=8),
+        language: str | None = Query(None, max_length=8),
         genre: Genre | None = None,
+        topic: Genre | None = None,
     ):
+        lang_filter = language or lang
+        genre_filter = topic or genre
         ip = client_ip(request)
         if svc.hub.sse_count[ip] >= cfg.sse_max_per_ip:
             raise HTTPException(429, "too many streams", headers={"Retry-After": "30"})
@@ -270,7 +278,7 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
                     ev = hub.event               # ჯერ ვიღებთ event-ს, მერე ვამოწმებთ gen-ს → გამოქვეყნება არ დაგვეკარგება
                     if hub.gen != last_gen:
                         last_gen = hub.gen
-                        lst = hub.filtered(board, plat, itype, lang, genre)[: cfg.page_size]
+                        lst = hub.filtered(board, plat, itype, lang_filter, genre_filter)[: cfg.page_size]
                         new = [e for e in lst if e["id"] not in known]
                         known = {e["id"] for e in lst} | known
                         if len(known) > 5000:
@@ -281,7 +289,7 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
                             "ids": [e["id"] for e in lst], "new": new,
                             "stats": {str(e["id"]): {"stats": e["stats"], "rate": e["rate"]} for e in lst},
                             "provisional": any(e["provisional"] for e in lst),
-                            "facets": hub.facets(board, plat, itype, lang, genre), "total": len(hub.filtered(board, plat, itype, lang, genre)),
+                            "facets": hub.facets(board, plat, itype, lang_filter, genre_filter), "total": len(hub.filtered(board, plat, itype, lang, genre)),
                         }
                         yield f"id: {last_gen}\nevent: rank\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
                     try:
