@@ -63,6 +63,21 @@ def test_youtube_georgia_search_discovers_and_hydrates_targeted_videos(cfg):
             return httpx.Response(200, json={"items": [YT["items"][0]]})
         raise AssertionError(f"unexpected request: {req.url}")
 
+    georgian = {**YT["items"][0], "id": "abc123XYZ_-",
+                "snippet": {**YT["items"][0]["snippet"], "title": "ქართული ვიდეო", "description": "ტექსტი",
+                            "defaultAudioLanguage": "ka"}}
+    english = {**YT["items"][0], "id": "englishOnly1",
+               "snippet": {**YT["items"][0]["snippet"], "title": "Big English video", "defaultAudioLanguage": "en"}}
+
+    def handler(req):   # noqa: F811 — ჩანაცვლებული: ერთი ქართული და ერთი ინგლისური ვიდეო
+        params = dict(req.url.params)
+        calls.append((req.url.path, params))
+        if req.url.path == "/youtube/v3/search":
+            return httpx.Response(200, json={"items": [{"id": {"videoId": "abc123XYZ_-"}}, {"id": {"videoId": "englishOnly1"}}]})
+        if req.url.path == "/youtube/v3/videos":
+            return httpx.Response(200, json={"items": [georgian, english]})
+        raise AssertionError(f"unexpected request: {req.url}")
+
     svc = make_svc(cfg, handler)
 
     async def go():
@@ -71,7 +86,8 @@ def test_youtube_georgia_search_discovers_and_hydrates_targeted_videos(cfg):
         return col, await col._search_georgia()
 
     col, n = run(go())
-    assert n == 1 and len(calls) == 2
+    assert n == 1 and len(calls) == 2                       # ინგლისური გაფილტრულია
+    assert svc.db.one("SELECT COUNT(*) c FROM items WHERE external_id='englishOnly1'")["c"] == 0
     search_path, search = calls[0]
     assert search_path == "/youtube/v3/search"
     assert search["regionCode"] == "GE" and search["relevanceLanguage"] == "ka"
@@ -83,19 +99,49 @@ def test_youtube_georgia_search_discovers_and_hydrates_targeted_videos(cfg):
     assert "ქართული პოდკასტი" in GEORGIA_SEARCH_QUERIES
     assert "videoEmbeddable" not in search
     assert search["maxResults"] == "50"
-    assert calls[1][0] == "/youtube/v3/videos" and calls[1][1]["id"] == "abc123XYZ_-"
+    assert calls[1][0] == "/youtube/v3/videos" and calls[1][1]["id"] == "abc123XYZ_-,englishOnly1"
     row = svc.db.one("SELECT venue, views, likes, comments FROM items JOIN snapshots ON items.id=snapshots.item_id WHERE external_id='abc123XYZ_-'")
     assert row["venue"] == "საქართველო · YouTube პოპულარული"
     assert (row["views"], row["likes"], row["comments"]) == (1234567, 5000, 321)
     assert svc.db.get_meta("yt_search_quota_used") == "1"
-    assert svc.quota.used() == 1
+    assert svc.quota.used() == 101                           # search 100 + videos.list 1 — იგივე ბიუჯეტიდან
 
 
-def test_youtube_search_quota_has_separate_daily_limit(db):
-    q = Quota(db, 100)
-    assert all(q.spend_search() for _ in range(80))
+def test_youtube_search_window_is_last_24_hours(cfg):
+    import datetime as dt
+    seen = {}
+
+    def handler(req):
+        if req.url.path == "/youtube/v3/search":
+            seen.update(dict(req.url.params))
+            return httpx.Response(200, json={"items": []})
+        raise AssertionError("no hydrate expected for empty search")
+
+    svc = make_svc(cfg, handler)
+
+    async def go():
+        RATE.configure("youtube", 0)
+        return await YouTubeCollector(svc)._search_georgia()
+
+    assert run(go()) == 0
+    published_after = dt.datetime.fromisoformat(seen["publishedAfter"].replace("Z", "+00:00"))
+    age = time.time() - published_after.timestamp()
+    assert 24 * 3600 - 60 < age < 24 * 3600 + 60
+
+
+def test_youtube_search_cost_counts_against_daily_budget(db):
+    q = Quota(db, 250)
+    assert q.spend_search() and q.spend_search()             # 200 ერთეული
+    assert not q.spend_search()                              # 300 > 250 → უარი
+    assert q.used() == 200
+    assert db.get_meta("yt_search_quota_used") == "2"
+
+
+def test_youtube_search_daily_call_limit(db):
+    q = Quota(db, 10_000_000)
+    assert all(q.spend_search() for _ in range(12))
     assert not q.spend_search()
-    assert db.get_meta("yt_search_quota_used") == "80"
+    assert db.get_meta("yt_search_quota_used") == "12"
 
 
 def test_youtube_respects_budget(cfg):
@@ -152,16 +198,16 @@ def test_quota_resets_on_new_pacific_day(db):
 
 
 def test_youtube_quota_is_persisted_in_dedicated_table(db):
-    q = Quota(db, 100)
+    q = Quota(db, 1000)
     now = 1_800_000_000
     assert q.spend(25, now=now)
     assert q.spend_search(now=now)
     daily = db.one("SELECT units FROM quota_usage WHERE service='youtube'")["units"]
     search = db.one("SELECT units FROM quota_usage WHERE service='youtube_search'")["units"]
-    assert daily == 25
-    assert search == 1
+    assert daily == 125                       # 25 + search 100 — ერთი ბიუჯეტი
+    assert search == 1                        # ძიებების რაოდენობა ცალკე ითვლება
     # Legacy meta mirrors remain for backward compatibility with existing code/tests.
-    assert db.get_meta("yt_quota_used") == "25"
+    assert db.get_meta("yt_quota_used") == "125"
     assert db.get_meta("yt_search_quota_used") == "1"
 
 

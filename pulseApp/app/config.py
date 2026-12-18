@@ -91,7 +91,8 @@ class Config:
     yt_categories: tuple[str, ...] = ("10", "17", "20", "25", "28", "23", "24", "27", "15", "26")
     yt_category_regions: tuple[str, ...] = ("US", "GB", "DE", "IN", "BR", "GE")
     yt_category_s: int = 1200
-    yt_georgia_search_s: int = 900    # თემატური ქართული ძიება ყოველ 15 წუთში (დღიური quota ცალკე ზღუდავს)
+    yt_georgia_search_s: int = 7200   # ქართული ძიება ყოველ 2 სთ-ში (12 ძიება დღეში = 1200 ერთეული)
+    yt_georgia_window_h: int = 24     # მხოლოდ ბოლო 24 სთ-ში დადებული ვიდეოები
 
     # --- Reddit
     reddit_sources: tuple[str, ...] = DEFAULT_REDDIT_SOURCES
@@ -154,7 +155,8 @@ def load_config(**overrides) -> Config:
         yt_categories=_csv(g("YT_CATEGORIES", "10,17,20,25,28,23,24,27,15,26")),
         yt_category_regions=_csv(g("YT_CATEGORY_REGIONS", "US,GB,DE,IN,BR,GE")),
         yt_category_s=int(g("YT_CATEGORY_S", "1200")),
-        yt_georgia_search_s=int(g("YT_GEORGIA_SEARCH_S", "900")),
+        yt_georgia_search_s=int(g("YT_GEORGIA_SEARCH_S", "7200")),
+        yt_georgia_window_h=int(g("YT_GEORGIA_WINDOW_H", "24")),
         reddit_sources=tuple(dict.fromkeys((*DEFAULT_REDDIT_SOURCES, *_csv(g("REDDIT_SOURCES", ""))))),
         reddit_poll_s=int(g("REDDIT_POLL_S", "300")),
         reddit_user_agent=g("REDDIT_USER_AGENT", "pulsefeed/1.0 (personal self-hosted aggregator)"),
