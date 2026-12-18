@@ -248,7 +248,7 @@ def test_ingest_persists_hls_url_and_ranker_exposes_it(stack):
     assert loaded[item_id]["hls_url"] == hls
 
 
-def test_civilge_article_and_x_post_merge_by_canonical_url(stack):
+def test_civilge_article_and_x_post_share_cluster_not_item_identity(stack):
     from app.models import RawItem
 
     ing, db = stack["ingestor"], stack["db"]
@@ -266,12 +266,14 @@ def test_civilge_article_and_x_post_merge_by_canonical_url(stack):
     first = ing.ingest([article], now=NOW)
     second = ing.ingest([x_post], now=NOW + 60)
     assert first.new == 1
-    assert second.new == 0 and second.updated == 1
-    assert db.one("SELECT COUNT(*) c FROM items")["c"] == 1
-    row = db.one("SELECT platform, canonical_url FROM items")
-    assert row["platform"] == "civilge"
-    assert row["canonical_url"] == canonical
-    snap = db.one("SELECT likes, comments FROM snapshots ORDER BY taken_at DESC LIMIT 1")
+    assert second.new == 1 and second.updated == 0
+    rows = db.query("SELECT platform, canonical_url, cluster_id, dup_of FROM items ORDER BY id")
+    assert len(rows) == 2
+    assert rows[0]["platform"] == "civilge" and rows[1]["platform"] == "x"
+    assert rows[0]["canonical_url"] == rows[1]["canonical_url"] == canonical
+    assert rows[0]["cluster_id"] == rows[1]["cluster_id"]
+    assert rows[0]["dup_of"] is None and rows[1]["dup_of"] is None
+    snap = db.one("SELECT likes, comments FROM snapshots WHERE item_id=(SELECT id FROM items WHERE platform='x')")
     assert snap["likes"] == 42 and snap["comments"] == 5
 
 
