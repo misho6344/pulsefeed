@@ -210,10 +210,10 @@ def test_reader_enforces_excerpt_rights_server_side(client):
 
 
 def test_internal_refresh_requires_configured_shared_secret(cfg):
-    app = create_app(replace(cfg, refresh_secret="test-secret"), start_background=False)
+    app = create_app(replace(cfg, refresh_secret="test-secret-that-is-at-least-32-characters-long"), start_background=False)
     client = TestClient(app)
-    assert client.post("/internal/refresh", headers={"X-PulseFeed-Secret": "wrong"}).status_code == 401
-    response = client.post("/internal/refresh", headers={"X-PulseFeed-Secret": "test-secret"})
+    assert client.post("/internal/refresh", headers={"X-PulseFeed-Secret": "wrong-secret"}).status_code == 401
+    response = client.post("/internal/refresh", headers={"X-PulseFeed-Secret": "test-secret-that-is-at-least-32-characters-long"})
     assert response.status_code == 202
     assert response.json()["status"] in {"accepted", "already_running"}
 
