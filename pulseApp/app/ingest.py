@@ -98,6 +98,8 @@ class Ingestor:
         genre = it.genre if it.genre in GENRES else None
         lang_detected = guess_lang(f"{title or ''} {body or ''}")
         source_lang = it.source_lang or (source["lang"] if source else None)
+        if it.source_id and lang_detected not in {"ka", "ru", "en"}:
+            lang_detected = None
         lang = lang_detected or source_lang or it.lang
 
         preserve_metrics = False
