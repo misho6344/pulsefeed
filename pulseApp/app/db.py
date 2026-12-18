@@ -230,8 +230,7 @@ class DB:
             self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_published ON items (published_at)")
             self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_dup ON items (dup_of)")
             self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_canonical ON items (canonical_url)")
-            self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_source_ext ON items(source_id, external_id) WHERE source_id IS NOT NULL")
-            self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_cluster ON items(cluster_id)")
+            self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ix_items_source_ext ON items(source_id, external_id) WHERE source_id IS NOT NULL")
             self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_cluster ON items(cluster_id)")
             self.conn.execute("CREATE INDEX IF NOT EXISTS ix_fetch_log_source_time ON fetch_log(source_id, started_at)")
             # Fold previously collected Civil.ge rows into the unified X platform without losing IDs or snapshots.
