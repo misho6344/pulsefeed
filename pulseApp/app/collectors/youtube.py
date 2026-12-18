@@ -18,13 +18,46 @@ log = logging.getLogger("pulsefeed.youtube")
 API = "https://www.googleapis.com/youtube/v3/videos"
 SEARCH_API = "https://www.googleapis.com/youtube/v3/search"
 GEORGIA_SEARCH_QUERIES = (
+    # ზოგადი ძიებები — ფართო ქართული კონტენტის აღმოჩენა.
     "ქართული",
-    "ქართული მუსიკა",
-    "ქართული სპორტი",
-    "ქართული ახალი ამბები",
     "საქართველო",
     "თბილისი",
     "ბათუმი",
+    # ახალი ამბები და საზოგადოება.
+    "ქართული ახალი ამბები",
+    "საქართველოს ამბები",
+    "ქართული პოლიტიკა",
+    "ქართული ეკონომიკა",
+    # სპორტი.
+    "ქართული სპორტი",
+    "ქართული ფეხბურთი",
+    "ქართული კალათბურთი",
+    # მუსიკა, სცენა და კულტურა.
+    "ქართული მუსიკა",
+    "ქართული კონცერტი",
+    "ქართული ცეკვა",
+    "ქართული კულტურა",
+    "ქართული ხელოვნება",
+    # კინო, იუმორი და გართობა.
+    "ქართული ფილმი",
+    "ქართული სერიალი",
+    "ქართული კომედია",
+    "ქართული იუმორი",
+    "ქართული თამაშები",
+    # საუბარი, სწავლა და ცოდნა.
+    "ქართული პოდკასტი",
+    "ქართული ინტერვიუ",
+    "ქართული ისტორია",
+    "ქართული ტექნოლოგიები",
+    "ქართული განათლება",
+    # ყოველდღიური ცხოვრება და რეგიონები.
+    "ქართული ტურიზმი",
+    "ქართული რეცეპტები",
+    "ქართული ზღაპრები",
+    "ქართული საბავშვო",
+    "ქართული რეგიონები",
+    "ქართველი ბლოგერი",
+    "ქართველი იუთუბერი",
 )
 SEARCH_DAILY_LIMIT = 80  # search.list-ის ცალკე დღიური ლიმიტიდან 20-ს ვიტოვებთ რეზერვად
 RATE_KEY = "youtube"
@@ -247,13 +280,21 @@ class YouTubeCollector(BaseCollector):
                 item.venue = "საქართველო · YouTube პოპულარული"
             await self._ingest(items)
             self.mark(True)
+            cutoff_24h = int(time.time()) - 86400
             georgian_titles = sum(1 for item in items if guess_lang(item.title) == "ka")
-            explicit_georgian_audio = sum(
-                1 for item in items if (item.lang or "").split("-", 1)[0].lower() == "ka"
+            georgian_lang_24h = sum(
+                1 for item in items
+                if item.published_at >= cutoff_24h
+                and (item.lang or "").split("-", 1)[0].lower() == "ka"
+            )
+            georgian_titles_24h = sum(
+                1 for item in items
+                if item.published_at >= cutoff_24h and guess_lang(item.title) == "ka"
             )
             log.info(
-                "youtube: Georgia popular search q=%r returned=%d Georgian_titles=%d Georgian_audio=%d",
-                query, len(items), georgian_titles, explicit_georgian_audio,
+                "youtube: Georgia search q=%r returned=%d Georgian_titles_window=%d "
+                "Georgian_titles_24h=%d Georgian_lang_24h=%d",
+                query, len(items), georgian_titles, georgian_titles_24h, georgian_lang_24h,
             )
             return len(items)
         except FetchError as exc:
