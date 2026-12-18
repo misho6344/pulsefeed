@@ -28,15 +28,17 @@ def test_unchanged_stats_not_written_until_gap_passes(stack):
     assert db.one("SELECT COUNT(*) c FROM snapshots")["c"] == 2
 
 
-def test_cross_platform_duplicate_is_hidden_and_linked(stack):
+def test_cross_platform_story_is_clustered_not_marked_dup_of(stack):
     ing, db = stack["ingestor"], stack["db"]
     title = "Scientists discover a new species of deep sea octopus near the Pacific ridge"
     ing.ingest([raw("y1", "youtube", title)], now=NOW)
     res = ing.ingest([raw("r1", "reddit", title + "!")], now=NOW + 10)
-    assert res.duplicates == 1
-    y = db.one("SELECT id FROM items WHERE external_id='y1'")["id"]
-    r = db.one("SELECT dup_of FROM items WHERE external_id='r1'")["dup_of"]
-    assert r == y
+    assert res.duplicates == 0
+    y = db.one("SELECT id, cluster_id FROM items WHERE external_id='y1'")
+    r = db.one("SELECT dup_of, cluster_id FROM items WHERE external_id='r1'")
+    assert y["cluster_id"] is not None
+    assert r["cluster_id"] == y["cluster_id"]
+    assert r["dup_of"] is None
 
 
 def test_distinct_titles_are_not_duplicates(stack):
@@ -75,7 +77,8 @@ def test_index_reloads_from_db(stack, db, cfg):
     stack["ingestor"].ingest([raw("y1", title=title)], now=NOW)
     fresh = Ingestor(db, cfg, SimhashIndex(), stack["metrics"])
     assert fresh.load_index(now=NOW + 5) == 1
-    assert fresh.ingest([raw("r1", "reddit", title)], now=NOW + 10).duplicates == 1
+    assert fresh.ingest([raw("r1", "reddit", title)], now=NOW + 10).duplicates == 0
+    assert db.one("SELECT COUNT(DISTINCT cluster_id) c FROM items WHERE external_id IN ('y1','r1')")["c"] == 1
 
 
 # ---------------------------- ranker -----------------------------------
