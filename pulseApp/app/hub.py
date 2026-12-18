@@ -42,53 +42,94 @@ class Hub:
         return self._event
 
     # --- ფილტრები ----------------------------------------------------
+    @staticmethod
+    def _members(entry: dict) -> list[dict]:
+        primary = {
+            key: entry.get(key) for key in (
+                "id", "platform", "type", "url", "title", "body", "author", "author_url",
+                "venue", "source_name", "lang", "genre", "thumb_url", "embed_url", "hls_url",
+                "published_at", "first_seen_at", "stats",
+            )
+        }
+        primary["_primary"] = True
+        return [primary, *[
+            {**member, "_primary": False}
+            for member in entry.get("also", []) if isinstance(member, dict)
+        ]]
+
+    @staticmethod
+    def _matches_member(entry: dict, member: dict, platforms: set[str] | None,
+                        itype: str | None, lang: str | None, genre: str | None,
+                        skip: str | None = None) -> bool:
+        platform = "x" if member.get("platform") in {"rss", "civilge"} else member.get("platform")
+        if skip != "platform" and platforms is not None and platform not in platforms:
+            return False
+        if skip != "type" and itype and member.get("type") != itype:
+            return False
+        if skip != "lang" and lang:
+            languages = {member.get("lang") or "none"}
+            if member.get("_primary"):
+                languages.update(source.get("lang") or "none" for source in entry.get("sources", []))
+            if lang not in languages:
+                return False
+        if skip != "genre" and genre and member.get("genre") != genre:
+            return False
+        return True
+
+    @staticmethod
+    def _project_member(entry: dict, member: dict, members: list[dict]) -> dict:
+        if member.get("_primary"):
+            return entry
+        projected = dict(entry)
+        for key in (
+            "id", "platform", "type", "url", "title", "body", "author", "author_url",
+            "venue", "source_name", "lang", "genre", "thumb_url", "embed_url", "hls_url",
+            "published_at", "first_seen_at", "stats",
+        ):
+            projected[key] = member.get(key)
+        projected["also"] = [
+            {key: value for key, value in other.items() if key != "_primary"}
+            for other in members if other.get("id") != member.get("id")
+        ]
+        return projected
+
     def filtered(self, board: str, platforms: set[str] | None, itype: str | None, lang: str | None,
                  genre: str | None = None) -> list[dict]:
-        lst = self.entries.get(board, [])
-        if platforms is None and not itype and not lang and not genre:
-            return lst
         out = []
-        for e in lst:
-            if platforms is not None and e["platform"] not in platforms and not (
-                "x" in platforms and e["platform"] == "rss"
-            ):
-                continue
-            if itype and e["type"] != itype:
-                continue
-            if lang:
-                languages = {e.get("lang") or "none"} | {
-                    source.get("lang") or "none" for source in e.get("sources", [])
-                }
-                if lang not in languages:
-                    continue
-            if genre and e.get("genre") != genre:
-                continue
-            out.append(e)
+        for entry in self.entries.get(board, []):
+            members = self._members(entry)
+            matches = [
+                member for member in members
+                if self._matches_member(entry, member, platforms, itype, lang, genre)
+            ]
+            if matches:
+                # If a platform/language filter selects a non-primary cluster member,
+                # project that member into the card so its own media/detail endpoint is used.
+                chosen = next((m for m in matches if m.get("_primary")), matches[0])
+                out.append(self._project_member(entry, chosen, members))
         return out
 
     def facets(self, board: str, platforms: set[str] | None, itype: str | None, lang: str | None,
                genre: str | None) -> dict[str, dict[str, int]]:
-        """რამდენი ელემენტი დარჩება თითოეული ვარიანტის არჩევისას (დანარჩენი ფილტრები ძალაში რჩება)."""
+        """Count facet values across every member of a clustered story."""
         out: dict[str, dict[str, int]] = {"type": {}, "genre": {}, "lang": {}, "platform": {}}
-        for e in self.entries.get(board, []):
-            languages = {e.get("lang") or "none"} | {
-                source.get("lang") or "none" for source in e.get("sources", [])
-            }
-            checks = {
-                "platform": platforms is None or e["platform"] in platforms or (
-                    "x" in platforms and e["platform"] == "rss"
-                ),
-                "type": not itype or e["type"] == itype,
-                "lang": not lang or lang in languages,
-                "genre": not genre or e.get("genre") == genre,
-            }
-            values = {
-                "platform": {"x" if e["platform"] == "rss" else e["platform"]}, "type": {e["type"]},
-                "lang": languages, "genre": {e.get("genre") or "other"},
-            }
+        for entry in self.entries.get(board, []):
+            members = self._members(entry)
             for dim in out:
-                if all(ok for d, ok in checks.items() if d != dim):
-                    for value in values[dim]:
+                for member in members:
+                    if not self._matches_member(entry, member, platforms, itype, lang, genre, skip=dim):
+                        continue
+                    if dim == "platform":
+                        values = {"x" if member.get("platform") in {"rss", "civilge"} else member.get("platform")}
+                    elif dim == "type":
+                        values = {member.get("type")}
+                    elif dim == "genre":
+                        values = {member.get("genre") or "other"}
+                    else:
+                        values = {member.get("lang") or "none"}
+                        if member.get("_primary"):
+                            values.update(source.get("lang") or "none" for source in entry.get("sources", []))
+                    for value in values:
                         if value:
                             out[dim][value] = out[dim].get(value, 0) + 1
         return out

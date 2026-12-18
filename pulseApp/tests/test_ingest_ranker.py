@@ -69,18 +69,28 @@ def test_cross_platform_story_is_clustered_not_marked_dup_of(stack):
     assert r["dup_of"] is None
 
 
-def test_youtube_and_reddit_keep_separate_cards_inside_cross_platform_clusters(stack):
-    db, ing, rk = stack["db"], stack["ingestor"], stack["ranker"]
+def test_platform_and_language_filters_select_the_matching_cluster_member(stack):
+    from app.hub import Hub
+
+    ing, rk = stack["ingestor"], stack["ranker"]
     title = "ქართული ვიდეო საქართველოს ტექნოლოგიურ სიახლეებზე"
     ing.ingest([raw("yt-cluster", "youtube", title, lang="ka")], now=NOW)
     ing.ingest([raw("rd-cluster", "reddit", title + "!", lang="ka")], now=NOW + 10)
-    rows = db.query("SELECT id, platform, cluster_id FROM items WHERE external_id IN ('yt-cluster','rd-cluster')")
-    assert len(rows) == 2 and rows[0]["cluster_id"] == rows[1]["cluster_id"]
 
     boards = rk.run_multilingual_once(now=NOW + 20)
     cards = [card for card in boards.latest if card["title"].startswith(title)]
-    assert {card["platform"] for card in cards} == {"youtube", "reddit"}
-    assert all(card["lang"] == "ka" for card in cards)
+    assert len(cards) == 1  # Story clustering stays intact; platform filters select its member.
+    hub = Hub()
+    hub.publish(boards.hot, boards.day, boards.provisional, boards.latest)
+
+    youtube = hub.filtered("latest", {"youtube"}, None, "ka")
+    reddit = hub.filtered("latest", {"reddit"}, None, "ka")
+    assert len(youtube) == len(reddit) == 1
+    assert youtube[0]["platform"] == "youtube" and youtube[0]["type"] == "video"
+    assert reddit[0]["platform"] == "reddit"
+    assert youtube[0]["id"] != reddit[0]["id"]
+    assert hub.facets("latest", None, None, None, None)["platform"]["youtube"] == 1
+    assert hub.facets("latest", None, None, None, None)["platform"]["reddit"] == 1
 
 
 def test_distinct_titles_are_not_duplicates(stack):

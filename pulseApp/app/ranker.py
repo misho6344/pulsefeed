@@ -98,9 +98,7 @@ class Ranker:
         grouped: dict[object, list[tuple[object, float]]] = {}
         duplicate_roots = {int(row["dup_of"]) for row in rows if row["dup_of"] is not None}
         for row in rows:
-            # Cross-platform story clusters must not swallow platform-native social posts.
-            # YouTube videos and Reddit posts remain independently discoverable in their own filters.
-            if row["cluster_id"] is not None and row["platform"] not in {"youtube", "reddit"}:
+            if row["cluster_id"] is not None:
                 key = ("cluster", int(row["cluster_id"]))
             elif row["dup_of"] is not None:
                 key = ("duplicate", int(row["dup_of"]))
@@ -180,8 +178,19 @@ class Ranker:
                           "comments": representative["comments"], "shares": representative["shares"]},
                 "rate": None,
                 "score": round(card_score, 6),
-                "also": [{"platform": item["platform"], "url": item["url"]}
-                         for item, _ in members if item["id"] != representative["id"]],
+                "also": [{
+                    "id": item["id"], "platform": item["platform"], "type": item["type"],
+                    "url": item["url"], "title": item["title"], "body": item["body"],
+                    "author": item["author"], "author_url": item["author_url"],
+                    "venue": item["source_name"] or item["venue"],
+                    "source_name": item["source_name"] or item["venue"] or item["platform"],
+                    "lang": item["lang_detected"] or item["source_lang"] or item["lang"],
+                    "genre": item["genre"] or "other", "thumb_url": item["thumb_url"],
+                    "embed_url": item["embed_url"], "hls_url": item["hls_url"],
+                    "published_at": int(item["published_at"]), "first_seen_at": int(item["first_seen_at"]),
+                    "stats": {"views": item["views"], "likes": item["likes"],
+                              "comments": item["comments"], "shares": item["shares"]},
+                } for item, _ in members if item["id"] != representative["id"]],
                 "sources": list(source_map.values()),
                 "source_count": len(source_map),
                 "provisional": False,
