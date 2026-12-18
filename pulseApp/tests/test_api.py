@@ -177,3 +177,41 @@ def test_language_none_option_selects_items_without_language(client):
     assert d["facets"]["lang"]["none"] == len(expected) == 7
     langs = {e["lang"] for e in client.get("/api/v1/feed?lang=en").json()["items"]}
     assert langs == {"en"}
+
+
+
+def test_legacy_feed_alias_and_latest_board(client):
+    assert client.get("/api/feed").status_code == 200
+    response = client.get("/api/v1/feed?board=latest")
+    assert response.status_code == 200
+    assert "items" in response.json()
+
+
+def test_reader_enforces_excerpt_rights_server_side(client):
+    svc = client.app.state.svc
+    svc.db.execute(
+        "INSERT INTO sources(platform,external_id,kind,poll_interval_s,slug,name,feed_url,lang,rights) "
+        "VALUES('rss','rights-test','feed',900,'rights-test','Rights Test','https://rights.example/feed','en','excerpt')"
+    )
+    source_id = svc.db.one("SELECT id FROM sources WHERE slug='rights-test'")["id"]
+    body = "FULL ARTICLE CONTENT " * 100
+    cur = svc.db.execute(
+        "INSERT INTO items(source_id,platform,external_id,url,type,title,body,lang,lang_detected,published_at,first_seen_at) "
+        "VALUES(?,'rss','rights-test:1','https://rights.example/story','post','Rights test title',?,'en','en',?,?)",
+        (source_id, body, NOW - 60, NOW - 60),
+    )
+    response = client.get(f"/api/v1/item/{cur.lastrowid}")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["rights"] == "excerpt"
+    assert len(data["body"]) == 600
+    assert data["sources"][0]["name"] == "Rights Test"
+
+
+def test_internal_refresh_requires_configured_shared_secret(cfg):
+    app = create_app(replace(cfg, refresh_secret="test-secret"), start_background=False)
+    client = TestClient(app)
+    assert client.post("/internal/refresh", headers={"X-PulseFeed-Secret": "wrong"}).status_code == 401
+    response = client.post("/internal/refresh", headers={"X-PulseFeed-Secret": "test-secret"})
+    assert response.status_code == 202
+    assert response.json()["status"] in {"accepted", "already_running"}
