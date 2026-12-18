@@ -3,7 +3,7 @@ from __future__ import annotations
 
 GENRES = (
     "news", "sports", "music", "gaming", "entertainment", "comedy",
-    "tech", "science", "education", "lifestyle", "animals", "other",
+    "tech", "science", "business", "education", "lifestyle", "animals", "other",
 )
 
 # YouTube snippet.categoryId → ჟანრი
@@ -39,3 +39,35 @@ def genre_for_subreddit(sub: str | None) -> str:
 
 def genre_for_youtube(category_id: str | None) -> str:
     return YT_CATEGORIES.get(str(category_id or ""), "other")
+
+
+
+def genre_for_rss(title: str | None, body: str | None) -> str:
+    """Small deterministic topic classifier for RSS headlines; defaults to general news."""
+    text = f"{title or ''} {body or ''}".lower()
+    keywords = {
+        "tech": (
+            "technology", "artificial intelligence", "cybersecurity", "software", "startup",
+            "ტექნოლოგ", "ხელოვნური ინტელექტ", "კიბერუსაფრთხ", "технолог", "искусственн",
+        ),
+        "science": (
+            "science", "scientific", "research", "study", "discovery", "მეცნიერ", "კვლევა",
+            "აღმოჩენა", "наук", "исследован", "учен",
+        ),
+        "business": (
+            "business", "economy", "economic", "market", "finance", "company", "stocks",
+            "ბიზნეს", "ეკონომ", "ფინანს", "ბაზარ", "компан", "эконом", "бизнес", "финанс", "рынок",
+        ),
+        "sports": (
+            "sports", "football", "soccer", "basketball", "tennis", "სპორტ", "ფეხბურთ",
+            "კალათბურთ", "спорт", "футбол", "баскетбол",
+        ),
+        "entertainment": (
+            "entertainment", "cinema", "movie", "film", "music", "კინო", "ფილმ", "მუსიკ",
+            "кино", "фильм", "музык",
+        ),
+    }
+    for genre, terms in keywords.items():
+        if any(term in text for term in terms):
+            return genre
+    return "news"
