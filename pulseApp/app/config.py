@@ -59,6 +59,7 @@ class Config:
     db_path: str = str(ROOT / "data" / "pulsefeed.db")
     demo: bool = False
     trust_proxy: bool = False            # ჰოსტინგზე (Render) რეალური IP მოდის X-Forwarded-For-იდან
+    refresh_secret: str = ""
 
     # --- YouTube
     yt_api_key: str = ""
@@ -121,6 +122,7 @@ def load_config(**overrides) -> Config:
         db_path=g("DB_PATH", str(ROOT / "data" / "pulsefeed.db")),
         demo=_bool(g("PULSEFEED_DEMO", "0")),
         trust_proxy=_bool(g("TRUST_PROXY", "1" if on_render else "0")),
+        refresh_secret=g("PULSEFEED_REFRESH_SECRET", "").strip(),
         yt_api_key=g("YT_API_KEY", "").strip(),
         yt_regions=_csv(g("YT_REGIONS", "US,GB,DE,IN,BR,GE")),
         yt_daily_budget=int(g("YT_DAILY_BUDGET", "9000")),
