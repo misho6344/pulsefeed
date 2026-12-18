@@ -68,14 +68,14 @@ class Hub:
         """რამდენი ელემენტი დარჩება თითოეული ვარიანტის არჩევისას (დანარჩენი ფილტრები ძალაში რჩება)."""
         out: dict[str, dict[str, int]] = {"type": {}, "genre": {}, "lang": {}, "platform": {}}
         for e in self.entries.get(board, []):
+            languages = {e.get("lang") or "none"} | {
+                source.get("lang") or "none" for source in e.get("sources", [])
+            }
             checks = {
                 "platform": platforms is None or e["platform"] in platforms,
                 "type": not itype or e["type"] == itype,
-                "lang": not lang or (e["lang"] or "none") == lang,
+                "lang": not lang or lang in languages,
                 "genre": not genre or e.get("genre") == genre,
-            }
-            languages = {e.get("lang") or "none"} | {
-                source.get("lang") or "none" for source in e.get("sources", [])
             }
             values = {
                 "platform": {e["platform"]}, "type": {e["type"]},
