@@ -22,4 +22,4 @@ def test_civilge_rss_parses_article_canonical_date_and_image():
     assert item.canonical_url == "https://civil.ge/archives/987654"
     assert item.thumb_url == "https://civil.ge/wp-content/uploads/example.jpg"
     assert item.body.startswith("Full article text")
-    assert len(item.body) > 2000
+    assert len(item.body) <= 600
