@@ -140,27 +140,6 @@ CREATE TABLE IF NOT EXISTS quota_usage (
   updated_at INTEGER NOT NULL,
   PRIMARY KEY(service, usage_date)
 ) WITHOUT ROWID;
-
-CREATE TABLE IF NOT EXISTS embedding_queue (
-  item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','processing','done','failed')),
-  attempts INTEGER NOT NULL DEFAULT 0,
-  next_attempt_at INTEGER NOT NULL DEFAULT 0,
-  last_error TEXT,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS ix_embedding_queue_pending
-  ON embedding_queue(status, next_attempt_at, created_at);
-
-CREATE TABLE IF NOT EXISTS item_embeddings (
-  item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
-  model TEXT NOT NULL,
-  dimensions INTEGER NOT NULL,
-  vector_json TEXT NOT NULL,
-  created_at INTEGER NOT NULL
-);
 """
 
 
@@ -288,6 +267,28 @@ class DB:
                 BEFORE UPDATE OF rights ON sources
                 WHEN NEW.rights NOT IN ('full_ok','excerpt','summary_only')
                 BEGIN SELECT RAISE(ABORT, 'invalid source rights'); END;
+            """)
+            # These item-dependent tables are created after any legacy items-table rebuild.
+            # Otherwise SQLite would retarget their foreign keys to the temporary renamed table.
+            self.conn.executescript("""
+                CREATE TABLE IF NOT EXISTS embedding_queue (
+                  item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+                  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','processing','done','failed')),
+                  attempts INTEGER NOT NULL DEFAULT 0,
+                  next_attempt_at INTEGER NOT NULL DEFAULT 0,
+                  last_error TEXT,
+                  created_at INTEGER NOT NULL,
+                  updated_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_embedding_queue_pending
+                  ON embedding_queue(status,next_attempt_at,created_at);
+                CREATE TABLE IF NOT EXISTS item_embeddings (
+                  item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+                  model TEXT NOT NULL,
+                  dimensions INTEGER NOT NULL,
+                  vector_json TEXT NOT NULL,
+                  created_at INTEGER NOT NULL
+                );
             """)
             # Convert legacy cross-platform dup_of groups into story clusters.
             legacy_roots = self.conn.execute(
