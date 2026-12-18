@@ -73,7 +73,7 @@ GitHub Actions workflow `.github/workflows/refresh.yml` ყოველ 10 წ�
 
 SQLite ფაილი არის `DB_PATH`-ში (ნაგულისხმევად `data/pulsefeed.db`). Render Free-ზე persistent disk არ არის; მონაცემების მუდმივად შესანარჩუნებლად ფასიანი Render გეგმა და დისკი საჭიროა. ამ ცვლილებებით ფასიანი გეგმა ავტომატურად არ აქტიურდება.
 
-RSS items ინახება 7 დღე, clusters და fetch_log — 30 დღე. ძველი cluster snapshot რჩება და ახალი წყაროს გამოჩენისას იმავე ამბავთან ხელახლა ერთიანდება.
+items ინახება 7 დღე (X-ის არსებული 30-დღიანი ფანჯარა შენარჩუნებულია), clusters და fetch_log — 30 დღე. ძველი cluster snapshot რჩება და ახალი წყაროს გამოჩენისას იმავე ამბავთან ხელახლა ერთიანდება.
 
 ## სეკრეტები
 
