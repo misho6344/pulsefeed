@@ -260,7 +260,8 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
         per_platform = {r["platform"]: r["c"] for r in counts}
         top20: dict[str, int] = {}
         for e in svc.hub.entries["hot"][:20]:
-            top20[e["platform"]] = top20.get(e["platform"], 0) + 1
+            platform = "x" if e["platform"] in {"rss", "civilge"} else e["platform"]
+            top20[platform] = top20.get(platform, 0) + 1
         names = sorted(set(per_platform) | set(svc.status))
         out = []
         for name in names:
