@@ -226,6 +226,20 @@ class Services:
             except Exception:
                 log.exception("Garbage Collector failed")
 
+    async def backup_loop(self) -> None:
+        """Persist SQLite snapshots outside Render's ephemeral filesystem."""
+        while True:
+            await asyncio.sleep(self.db.backup_interval_s)
+            try:
+                size = await asyncio.to_thread(self.db.backup_remote)
+                if size:
+                    log.info("R2 SQLite backup completed (%s bytes)", size)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # Keep the application available; retry on the next interval.
+                log.exception("R2 SQLite backup failed; the previous remote snapshot is unchanged")
+
     # ------------------------------------------------------------------
     async def start(self, with_collectors: bool = True) -> None:
         from .collectors.rss import RSSCollector
@@ -237,11 +251,19 @@ class Services:
 
         self.client = httpx.AsyncClient(follow_redirects=True, headers={"Accept-Encoding": "gzip"})
         self.load_source_registry()
+        if self.db.backup_enabled:
+            try:
+                size = await asyncio.to_thread(self.db.backup_remote)
+                log.info("Initial R2 SQLite backup completed (%s bytes)", size)
+            except Exception:
+                log.exception("Initial R2 SQLite backup failed; periodic retries remain enabled")
         await self.rank_and_publish()      # რესტარტის შემდეგ დაფა მაშინვე ივსება ბაზიდან
         self.tasks = [
             asyncio.create_task(self.ranker_loop(), name="ranker"),
             asyncio.create_task(self.maintenance_loop(), name="maintenance"),
         ]
+        if self.db.backup_enabled:
+            self.tasks.append(asyncio.create_task(self.backup_loop(), name="sqlite-r2-backup"))
         if with_collectors:
             if self.cfg.demo:
                 collectors = [DemoCollector(self)]
@@ -281,6 +303,12 @@ class Services:
             t.cancel()
         await asyncio.gather(*self.tasks, return_exceptions=True)
         self.tasks = []
+        if self.db.backup_enabled:
+            try:
+                size = await asyncio.to_thread(self.db.backup_remote)
+                log.info("Final R2 SQLite backup completed (%s bytes)", size)
+            except Exception:
+                log.exception("Final R2 SQLite backup failed")
         if self.client is not None:
             await self.client.aclose()
             self.client = None
