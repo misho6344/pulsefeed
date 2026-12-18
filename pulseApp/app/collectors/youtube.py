@@ -1,5 +1,6 @@
 """YouTube Data API v3.
-ბიუჯეტი: videos.list = 1 ერთეული 50 ვიდეოზე (chart=mostPopular ან id=...). search.list (100 ერთეული) არ გამოიყენება.
+ბიუჯეტი: videos.list = 1 ერთეული 50 ვიდეოზე (chart=mostPopular ან id=...). search.list = 100 ერთეული და იხარჯება
+იმავე დღიურ ბიუჯეტიდან (არა ცალკე ლიმიტიდან) — ქართული ძიება ამიტომ იშვიათად ეშვება.
 ყოველდღიური ლიმიტი ბრუნდება წყნარი ოკეანის დროით შუაღამისას — quota მენეჯერი ამას ითვალისწინებს."""
 from __future__ import annotations
 
@@ -59,7 +60,8 @@ GEORGIA_SEARCH_QUERIES = (
     "ქართველი ბლოგერი",
     "ქართველი იუთუბერი",
 )
-SEARCH_DAILY_LIMIT = 80  # search.list-ის ცალკე დღიური ლიმიტიდან 20-ს ვიტოვებთ რეზერვად
+SEARCH_COST = 100            # search.list-ის ერთეული (იგივე დღიური ბიუჯეტიდან)
+SEARCH_DAILY_LIMIT = 12      # 12 × 100 = 1200 ერთეული დღეში; დანარჩენი განახლებას და ჩარტებს რჩება
 RATE_KEY = "youtube"
 
 
@@ -120,13 +122,22 @@ class Quota:
         self._store("youtube", today, self.budget)
 
     def spend_search(self, now: float | None = None) -> bool:
-        """search.list has a separate 100-call daily allowance."""
+        """search.list ხარჯავს SEARCH_COST-ს მთავარი ბიუჯეტიდან და აქვს დღიური ზღვარიც (ძიებების რაოდენობა)."""
         today = _pt_date(now)
-        used = self._load(today, "youtube_search")
-        if used >= SEARCH_DAILY_LIMIT:
+        calls = self._load(today, "youtube_search")
+        if calls >= SEARCH_DAILY_LIMIT or not self.spend(SEARCH_COST, now):
             return False
-        self._store("youtube_search", today, used + 1)
+        self._store("youtube_search", today, calls + 1)
         return True
+
+
+def is_georgian(item: RawItem) -> bool:
+    """ქართულია თუ YouTube-ის ენის ველი ან სათაური/აღწერა ქართული დამწერლობით არის."""
+    return (
+        (item.lang or "").lower().startswith("ka")
+        or guess_lang(item.title) == "ka"
+        or guess_lang(item.body) == "ka"
+    )
 
 
 def _int(v) -> int | None:
@@ -249,7 +260,9 @@ class YouTubeCollector(BaseCollector):
         params = {
             "part": "snippet", "type": "video", "q": query,
             "regionCode": "GE", "relevanceLanguage": "ka", "order": "viewCount",
-            "publishedAfter": datetime.fromtimestamp(time.time() - 7 * 86400, timezone.utc).isoformat().replace("+00:00", "Z"),
+            "publishedAfter": datetime.fromtimestamp(
+                time.time() - self.svc.cfg.yt_georgia_window_h * 3600, timezone.utc
+            ).isoformat().replace("+00:00", "Z"),
             "maxResults": 50, "safeSearch": "moderate", "key": self.svc.cfg.yt_api_key,
         }
         try:
@@ -268,35 +281,21 @@ class YouTubeCollector(BaseCollector):
                 self.mark(True)
                 return 0
             # videos.list supplies public views, likes and comments (1 quota unit per <=50 IDs).
-            items = await self._call({"id": ",".join(ids[:50])})
-            if items is None:
+            hydrated = await self._call({"id": ",".join(ids[:50])})
+            if hydrated is None:
                 return 0
-            for item in items:
-                title_lang = guess_lang(item.title)
-                if title_lang == "ka":
-                    item.lang = "ka"
-                elif not item.lang:
-                    item.lang = title_lang or guess_lang(item.body)
+            # relevanceLanguage მხოლოდ მიმართულებაა, არა გარანტია — ქართული ფილტრი ჩვენ ვაკეთებთ.
+            georgian = [item for item in hydrated if is_georgian(item)]
+            for item in georgian:
+                item.lang = "ka"
                 item.venue = "საქართველო · YouTube პოპულარული"
-            await self._ingest(items)
+            await self._ingest(georgian)
             self.mark(True)
-            cutoff_24h = int(time.time()) - 86400
-            georgian_titles = sum(1 for item in items if guess_lang(item.title) == "ka")
-            georgian_lang_24h = sum(
-                1 for item in items
-                if item.published_at >= cutoff_24h
-                and (item.lang or "").split("-", 1)[0].lower() == "ka"
-            )
-            georgian_titles_24h = sum(
-                1 for item in items
-                if item.published_at >= cutoff_24h and guess_lang(item.title) == "ka"
-            )
             log.info(
-                "youtube: Georgia search q=%r returned=%d Georgian_titles_window=%d "
-                "Georgian_titles_24h=%d Georgian_lang_24h=%d",
-                query, len(items), georgian_titles, georgian_titles_24h, georgian_lang_24h,
+                "youtube: Georgia search q=%r window_h=%d returned=%d kept_georgian=%d dropped=%d",
+                query, self.svc.cfg.yt_georgia_window_h, len(hydrated), len(georgian), len(hydrated) - len(georgian),
             )
-            return len(items)
+            return len(georgian)
         except FetchError as exc:
             self.mark(False, str(exc))
             log.warning("youtube: Georgia search failed: %s", exc)
