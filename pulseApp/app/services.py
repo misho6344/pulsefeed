@@ -184,16 +184,47 @@ class Services:
         return {"snapshots_deleted": s, "items_deleted": i, "fetch_logs_deleted": f,
                 "clusters_deleted": k, "index_pruned": pruned}
 
+    def garbage_collect_sync(self, now: int | None = None) -> dict:
+        """Prune orphaned auxiliary rows and old quota ledgers after normal retention cleanup."""
+        now = now or int(time.time())
+        info = self.maintenance_sync(now)
+        quota_cutoff = time.strftime("%Y-%m-%d", time.gmtime(now - 30 * 86400))
+        with self.db.tx() as c:
+            orphan_snapshots = c.execute(
+                "DELETE FROM snapshots WHERE NOT EXISTS (SELECT 1 FROM items WHERE items.id=snapshots.item_id)"
+            ).rowcount
+            orphan_scores = c.execute(
+                "DELETE FROM scores WHERE NOT EXISTS (SELECT 1 FROM items WHERE items.id=scores.item_id)"
+            ).rowcount
+            orphan_embedding_queue = c.execute(
+                "DELETE FROM embedding_queue WHERE NOT EXISTS (SELECT 1 FROM items WHERE items.id=embedding_queue.item_id)"
+            ).rowcount
+            orphan_embeddings = c.execute(
+                "DELETE FROM item_embeddings WHERE NOT EXISTS (SELECT 1 FROM items WHERE items.id=item_embeddings.item_id)"
+            ).rowcount
+            old_quota_rows = c.execute(
+                "DELETE FROM quota_usage WHERE usage_date < ?", (quota_cutoff,)
+            ).rowcount
+        self.db.execute("PRAGMA wal_checkpoint(PASSIVE)")
+        info.update({
+            "orphan_snapshots_deleted": orphan_snapshots,
+            "orphan_scores_deleted": orphan_scores,
+            "orphan_embedding_queue_deleted": orphan_embedding_queue,
+            "orphan_embeddings_deleted": orphan_embeddings,
+            "old_quota_rows_deleted": old_quota_rows,
+        })
+        return info
+
     async def maintenance_loop(self) -> None:
         while True:
             await asyncio.sleep(3600)
             try:
-                info = await asyncio.to_thread(self.maintenance_sync)
-                log.info("მოვლა: %s", info)
+                info = await asyncio.to_thread(self.garbage_collect_sync)
+                log.info("Garbage Collector: %s", info)
             except asyncio.CancelledError:
                 raise
             except Exception:
-                log.exception("მოვლა ჩავარდა")
+                log.exception("Garbage Collector failed")
 
     # ------------------------------------------------------------------
     async def start(self, with_collectors: bool = True) -> None:

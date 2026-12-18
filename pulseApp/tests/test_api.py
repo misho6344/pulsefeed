@@ -176,6 +176,33 @@ def test_maintenance_retention(cfg):
     assert svc.db.one("SELECT COUNT(*) c FROM snapshots")["c"] == 1
 
 
+def test_garbage_collector_removes_orphaned_rows_and_old_quota(cfg):
+    app = create_app(cfg, start_background=False)
+    svc = app.state.svc
+    svc.db.execute(
+        "INSERT INTO snapshots(item_id,taken_at,e) VALUES(?,?,?)",
+        (999999, NOW, 1.0),
+    )
+    svc.db.execute(
+        "INSERT INTO scores(item_id,last_ts,last_e,seen_ts) VALUES(?,?,?,?)",
+        (999999, NOW, 1.0, NOW),
+    )
+    svc.db.execute(
+        "INSERT INTO quota_usage(service,usage_date,units,updated_at) VALUES(?,?,?,?)",
+        ("youtube", "2020-01-01", 12, NOW),
+    )
+    svc.db.execute(
+        "INSERT INTO quota_usage(service,usage_date,units,updated_at) VALUES(?,?,?,?)",
+        ("youtube", "2026-12-18", 3, NOW),
+    )
+
+    result = svc.garbage_collect_sync(now=NOW)
+    assert result["orphan_snapshots_deleted"] == 1
+    assert result["orphan_scores_deleted"] == 1
+    assert result["old_quota_rows_deleted"] == 1
+    assert svc.db.one("SELECT COUNT(*) c FROM quota_usage WHERE usage_date='2026-12-18'")["c"] == 1
+
+
 def test_facets_count_options_given_other_filters(client):
     d = client.get("/api/v1/feed").json()["facets"]
     assert d["platform"] == {"youtube": 5, "reddit": 5}

@@ -348,30 +348,41 @@ class RedditCollector(BaseCollector):
                 params["subreddit"] = subreddit
             try:
                 request_headers = {"User-Agent": self.svc.cfg.reddit_user_agent, "Accept": "application/json"}
-                try:
-                    resp = await fetch_with_policy(
-                        self.svc.client, f"{BASE}/api/posts/search",
-                        params=params, headers=request_headers,
-                        rate_key=RATE_KEY, on_attempt=self.count_request, retries=1,
-                        timeout=25.0,
-                    )
-                except FetchError as exc:
-                    # Arctic Shift sometimes returns 422 when its search query times out.
-                    # Retry once with a smaller result set and narrower date window.
-                    if exc.status != 422:
-                        raise
-                    fallback_params = {
-                        **params,
-                        "limit": 25 if is_georgia_source else 10,
-                        "after": now - (3 * 86400 if is_georgia_source else 86400),
-                    }
-                    log.warning("Arctic Shift query timed out for r/%s; retrying with limit=%s and %s-day window", subreddit, fallback_params["limit"], 3 if is_georgia_source else 1)
-                    resp = await fetch_with_policy(
-                        self.svc.client, f"{BASE}/api/posts/search",
-                        params=fallback_params, headers=request_headers,
-                        rate_key=RATE_KEY, on_attempt=self.count_request, retries=1,
-                        timeout=25.0,
-                    )
+                # Arctic Shift intermittently returns 422 for expensive searches.
+                # Use a bounded retry ladder so one slow subreddit cannot starve the rest.
+                retry_params = [params]
+                if is_georgia_source:
+                    retry_params.extend([
+                        {**params, "limit": 25, "after": now - 3 * 86400},
+                        {**params, "limit": 10, "after": now - 86400},
+                    ])
+                else:
+                    retry_params.extend([
+                        {**params, "limit": 10, "after": now - 86400},
+                        {**params, "limit": 5, "after": now - 12 * 3600},
+                    ])
+                resp = None
+                for attempt, query_params in enumerate(retry_params):
+                    try:
+                        resp = await fetch_with_policy(
+                            self.svc.client, f"{BASE}/api/posts/search",
+                            params=query_params, headers=request_headers,
+                            rate_key=RATE_KEY, on_attempt=self.count_request, retries=1,
+                            timeout=25.0,
+                        )
+                        break
+                    except FetchError as exc:
+                        if exc.status != 422 or attempt == len(retry_params) - 1:
+                            raise
+                        age_hours = max(1, int((now - query_params["after"]) / 3600))
+                        log.warning(
+                            "Arctic Shift query timed out for r/%s; retry %d/%d with limit=%s and %dh window",
+                            subreddit, attempt + 1, len(retry_params) - 1,
+                            retry_params[attempt + 1]["limit"],
+                            max(1, int((now - retry_params[attempt + 1]["after"]) / 3600)),
+                        )
+                if resp is None:
+                    continue
                 payload = resp.json()
                 if not isinstance(payload, dict) or payload.get("error"):
                     raise ValueError(f"Arctic Shift API error: {payload.get('error') if isinstance(payload, dict) else 'invalid response'}")

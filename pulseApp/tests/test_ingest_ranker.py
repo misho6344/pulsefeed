@@ -69,6 +69,20 @@ def test_cross_platform_story_is_clustered_not_marked_dup_of(stack):
     assert r["dup_of"] is None
 
 
+def test_youtube_and_reddit_keep_separate_cards_inside_cross_platform_clusters(stack):
+    db, ing, rk = stack["db"], stack["ingestor"], stack["ranker"]
+    title = "ქართული ვიდეო საქართველოს ტექნოლოგიურ სიახლეებზე"
+    ing.ingest([raw("yt-cluster", "youtube", title, lang="ka")], now=NOW)
+    ing.ingest([raw("rd-cluster", "reddit", title + "!", lang="ka")], now=NOW + 10)
+    rows = db.query("SELECT id, platform, cluster_id FROM items WHERE external_id IN ('yt-cluster','rd-cluster')")
+    assert len(rows) == 2 and rows[0]["cluster_id"] == rows[1]["cluster_id"]
+
+    boards = rk.run_multilingual_once(now=NOW + 20)
+    cards = [card for card in boards.latest if card["title"].startswith(title)]
+    assert {card["platform"] for card in cards} == {"youtube", "reddit"}
+    assert all(card["lang"] == "ka" for card in cards)
+
+
 def test_distinct_titles_are_not_duplicates(stack):
     ing = stack["ingestor"]
     ing.ingest([raw("a", title="Rocket launch from the coast of Florida tonight at nine")], now=NOW)

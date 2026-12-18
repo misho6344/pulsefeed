@@ -98,7 +98,9 @@ class Ranker:
         grouped: dict[object, list[tuple[object, float]]] = {}
         duplicate_roots = {int(row["dup_of"]) for row in rows if row["dup_of"] is not None}
         for row in rows:
-            if row["cluster_id"] is not None:
+            # Cross-platform story clusters must not swallow platform-native social posts.
+            # YouTube videos and Reddit posts remain independently discoverable in their own filters.
+            if row["cluster_id"] is not None and row["platform"] not in {"youtube", "reddit"}:
                 key = ("cluster", int(row["cluster_id"]))
             elif row["dup_of"] is not None:
                 key = ("duplicate", int(row["dup_of"]))
