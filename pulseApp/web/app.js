@@ -63,7 +63,7 @@
   var prefs = store("pf_prefs") || {};
   var state = {
     board: prefs.board === "latest" ? "latest" : "hot",
-    platforms: Array.isArray(prefs.platforms) ? prefs.platforms.map(function (p) { return p === "civilge" ? "x" : p; }).filter(function (p) { return PLATFORM_NAME[p]; }) : [],
+    platforms: Array.isArray(prefs.platforms) ? prefs.platforms.map(function (p) { return p === "civilge" || p === "rss" ? "x" : p; }).filter(function (p) { return PLATFORM_NAME[p]; }) : [],
     type: prefs.type || "", lang: prefs.lang || "", genre: prefs.genre || "",
     paused: false,
     head: [], tail: [], next: null, items: new Map(),
