@@ -218,6 +218,7 @@ class DB:
             for name, declaration in additions.items():
                 if name not in cols:
                     self.conn.execute(f"ALTER TABLE items ADD COLUMN {name} {declaration}")
+            self.conn.execute("UPDATE items SET simhash=content_hash WHERE simhash IS NULL AND content_hash IS NOT NULL")
             # Upgrade pre-multilingual databases: ALTER TABLE cannot add REFERENCES constraints.
             fk_cols = {r[3] for r in self.conn.execute("PRAGMA foreign_key_list(items)")}
             if not {"source_id", "cluster_id"} <= fk_cols:
@@ -260,12 +261,12 @@ class DB:
                     INSERT INTO items (
                       id, source_id, lang_detected, fetched_at, cluster_id, platform, external_id, url,
                       canonical_url, author, author_url, venue, type, title, body, lang, genre, thumb_url,
-                      embed_url, hls_url, published_at, first_seen_at, content_hash, dup_of, is_nsfw
+                      embed_url, hls_url, published_at, first_seen_at, content_hash, simhash, dup_of, is_nsfw
                     )
                     SELECT
                       id, source_id, lang_detected, fetched_at, cluster_id, platform, external_id, url,
                       canonical_url, author, author_url, venue, type, title, body, lang, genre, thumb_url,
-                      embed_url, hls_url, published_at, first_seen_at, content_hash, dup_of, is_nsfw
+                      embed_url, hls_url, published_at, first_seen_at, content_hash, simhash, dup_of, is_nsfw
                     FROM items_legacy_migration
                 """)
                 self.conn.execute("DROP TABLE items_legacy_migration")
