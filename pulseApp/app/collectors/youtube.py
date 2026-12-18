@@ -215,7 +215,7 @@ class YouTubeCollector(BaseCollector):
         self._georgia_query_index += 1
         params = {
             "part": "snippet", "type": "video", "q": query,
-            "regionCode": "GE", "relevanceLanguage": "ka", "order": "date",
+            "regionCode": "GE", "relevanceLanguage": "ka", "order": "viewCount",
             "publishedAfter": datetime.fromtimestamp(time.time() - 7 * 86400, timezone.utc).isoformat().replace("+00:00", "Z"),
             "maxResults": 50, "safeSearch": "moderate", "key": self.svc.cfg.yt_api_key,
         }
@@ -244,7 +244,7 @@ class YouTubeCollector(BaseCollector):
                     item.lang = "ka"
                 elif not item.lang:
                     item.lang = title_lang or guess_lang(item.body)
-                item.venue = "საქართველო · YouTube ძიება"
+                item.venue = "საქართველო · YouTube პოპულარული"
             await self._ingest(items)
             self.mark(True)
             georgian_titles = sum(1 for item in items if guess_lang(item.title) == "ka")
@@ -252,7 +252,7 @@ class YouTubeCollector(BaseCollector):
                 1 for item in items if (item.lang or "").split("-", 1)[0].lower() == "ka"
             )
             log.info(
-                "youtube: Georgia search q=%r discovered=%d Georgian_titles=%d Georgian_audio=%d",
+                "youtube: Georgia popular search q=%r returned=%d Georgian_titles=%d Georgian_audio=%d",
                 query, len(items), georgian_titles, explicit_georgian_audio,
             )
             return len(items)

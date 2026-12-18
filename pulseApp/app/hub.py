@@ -107,6 +107,17 @@ class Hub:
                 # project that member into the card so its own media/detail endpoint is used.
                 chosen = next((m for m in matches if m.get("_primary")), matches[0])
                 out.append(self._project_member(entry, chosen, members))
+        # YouTube-ის შერჩეული ვიდეოები ერთმანეთში ნახვების რაოდენობით დავალაგოთ.
+        # სხვა პლატფორმების პოზიციები უცვლელი რჩება; Latest დაფა ქრონოლოგიურია.
+        if board != "latest":
+            positions = [i for i, card in enumerate(out) if card.get("platform") == "youtube"]
+            youtube_cards = sorted(
+                (out[i] for i in positions),
+                key=lambda card: (card.get("stats") or {}).get("views") or 0,
+                reverse=True,
+            )
+            for position, card in zip(positions, youtube_cards):
+                out[position] = card
         return out
 
     def facets(self, board: str, platforms: set[str] | None, itype: str | None, lang: str | None,

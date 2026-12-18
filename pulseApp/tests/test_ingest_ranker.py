@@ -93,6 +93,29 @@ def test_platform_and_language_filters_select_the_matching_cluster_member(stack)
     assert hub.facets("latest", None, None, None, None)["platform"]["reddit"] == 1
 
 
+
+def test_youtube_cards_are_ordered_by_views_in_hot_and_day_but_latest_stays_chronological():
+    from app.hub import Hub
+
+    entries = [
+        {"id": 1, "platform": "youtube", "stats": {"views": 100}},
+        {"id": 2, "platform": "reddit", "stats": {"views": 9000}},
+        {"id": 3, "platform": "youtube", "stats": {"views": 900}},
+        {"id": 4, "platform": "reddit", "stats": {"views": 8000}},
+        {"id": 5, "platform": "youtube", "stats": {"views": 500}},
+    ]
+    hub = Hub()
+    hub.publish(entries, entries, False, entries)
+
+    hot = hub.filtered("hot", None, None, None)
+    day = hub.filtered("day", None, None, None)
+    latest = hub.filtered("latest", None, None, None)
+
+    assert [card["id"] for card in hot] == [3, 2, 5, 4, 1]
+    assert [card["id"] for card in day] == [3, 2, 5, 4, 1]
+    assert [card["id"] for card in hub.filtered("hot", {"youtube"}, None, None)] == [3, 5, 1]
+    assert [card["id"] for card in latest] == [1, 2, 3, 4, 5]
+
 def test_distinct_titles_are_not_duplicates(stack):
     ing = stack["ingestor"]
     ing.ingest([raw("a", title="Rocket launch from the coast of Florida tonight at nine")], now=NOW)
