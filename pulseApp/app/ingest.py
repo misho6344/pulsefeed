@@ -10,7 +10,7 @@ from .db import DB, to_signed64, to_unsigned64
 from .dedupe import SimhashIndex, simhash
 from .genres import GENRES
 from .metrics import Metrics
-from .models import RawItem, guess_lang, safe_url
+from .models import RawItem, canonicalize_url, guess_lang, safe_url
 from .ranking import engagement
 
 log = logging.getLogger("pulsefeed.ingest")
@@ -81,28 +81,41 @@ class Ingestor:
     # ------------------------------------------------------------------
     def _ingest_one(self, conn, it: RawItem, now: int, res: IngestResult) -> None:
         url = safe_url(it.url)
-        if not url or not it.external_id or it.published_at <= 0:
+        canonical = canonicalize_url(it.canonical_url or url)
+        if not url or not canonical or not it.external_id or it.published_at <= 0:
             res.skipped += 1
             return
         itype = it.type if it.type in VALID_TYPES else "post"
         published = min(int(it.published_at), now)
         is_civilge = it.venue == "Civil.ge RSS" or it.external_id.startswith("civilge:")
+        source = conn.execute("SELECT lang, rights FROM sources WHERE id=?", (it.source_id,)).fetchone() if it.source_id else None
+        rights = source["rights"] if source else ("excerpt" if is_civilge else "full_ok")
         title = _clip(it.title, 500)
-        body = _clip(it.body, 12000 if is_civilge else 2000)
+        body_limit = 600 if rights == "excerpt" else 280 if rights == "summary_only" else 12000 if it.source_id else 2000
+        body = _clip(it.body, body_limit)
         author = _clip(it.author, 100)
         genre = it.genre if it.genre in GENRES else None
-        lang = it.lang or guess_lang(f"{title or ''} {body or ''}")
+        lang_detected = guess_lang(f"{title or ''} {body or ''}")
+        source_lang = it.source_lang or (source["lang"] if source else None)
+        lang = lang_detected or source_lang or it.lang
 
         preserve_metrics = False
         row = conn.execute(
-            "SELECT id, platform, external_id FROM items WHERE platform=? AND external_id=?", (it.platform, it.external_id)
+            "SELECT id, platform, external_id, source_id, cluster_id FROM items WHERE platform=? AND external_id=?",
+            (it.platform, it.external_id),
         ).fetchone()
-        # X post and Civil.ge article become one feed item when their canonical article URL matches.
-        if row is None and it.canonical_url:
-            row = conn.execute(
-                "SELECT id, platform, external_id FROM items WHERE canonical_url=? ORDER BY CASE platform WHEN 'civilge' THEN 0 ELSE 1 END LIMIT 1",
-                (safe_url(it.canonical_url),),
+        canonical_match = None
+        if row is None:
+            canonical_match = conn.execute(
+                "SELECT id, platform, external_id, source_id, cluster_id FROM items "
+                "WHERE canonical_url=? OR (canonical_url IS NULL AND url=?) ORDER BY id LIMIT 1",
+                (canonical, canonical),
             ).fetchone()
+            # A different RSS publisher is a second source, not an update to the first publisher's item.
+            if canonical_match and it.source_id and canonical_match["source_id"] != it.source_id:
+                row = None
+            else:
+                row = canonical_match
         if row:
             item_id = row["id"]
             if is_civilge:
@@ -128,9 +141,11 @@ class Ingestor:
                     "UPDATE items SET canonical_url=COALESCE(?,canonical_url), "
                     "thumb_url=COALESCE(?,thumb_url), embed_url=COALESCE(?,embed_url), "
                     "hls_url=COALESCE(?,hls_url), is_nsfw=?, genre=COALESCE(?,genre), "
-                    "lang=COALESCE(?,lang), venue=COALESCE(?,venue) WHERE id=?",
-                    (safe_url(it.canonical_url), safe_url(it.thumb_url), safe_url(it.embed_url),
-                     safe_url(it.hls_url), int(it.is_nsfw), genre, lang, _clip(it.venue, 100), item_id),
+                    "lang=COALESCE(?,lang), lang_detected=COALESCE(?,lang_detected), "
+                    "source_id=COALESCE(source_id,?), fetched_at=?, venue=COALESCE(?,venue) WHERE id=?",
+                    (canonical, safe_url(it.thumb_url), safe_url(it.embed_url),
+                     safe_url(it.hls_url), int(it.is_nsfw), genre, lang, lang_detected,
+                     it.source_id, now, _clip(it.venue, 100), item_id),
                 )
             if is_civilge:
                 has_metrics = conn.execute(
@@ -142,14 +157,34 @@ class Ingestor:
             res.updated += 1
         else:
             h = simhash(f"{title or ''} {body or ''}")
-            dup_of = self.index.find(h) if h is not None else None
+            match_id = self.index.find(h) if h is not None else None
+            dup_of = None
+            cluster_id = None
+            if it.source_id and canonical_match:
+                cluster_id = self._ensure_cluster(conn, canonical_match["id"], now)
+            elif match_id is not None:
+                matched = conn.execute(
+                    "SELECT id, source_id, lang_detected, lang, cluster_id FROM items WHERE id=?", (match_id,)
+                ).fetchone()
+                if it.source_id and matched and matched["source_id"] == it.source_id:
+                    dup_of = match_id
+                elif (it.source_id and matched and matched["source_id"] is not None
+                      and (matched["lang_detected"] or matched["lang"]) == lang):
+                    cluster_id = self._ensure_cluster(conn, match_id, now)
+            if it.source_id and cluster_id is None and dup_of is None:
+                cur_cluster = conn.execute(
+                    "INSERT INTO clusters(created_at,updated_at) VALUES(?,?)", (now, now)
+                )
+                cluster_id = cur_cluster.lastrowid
             cur = conn.execute(
-                "INSERT INTO items (platform, external_id, url, canonical_url, author, author_url, venue, type, title, body, lang, genre,"
-                " thumb_url, embed_url, hls_url, published_at, first_seen_at, content_hash, dup_of, is_nsfw)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO items (source_id, lang_detected, fetched_at, cluster_id, platform, external_id, url, canonical_url, "
+                "author, author_url, venue, type, title, body, lang, genre, thumb_url, embed_url, hls_url, "
+                "published_at, first_seen_at, content_hash, dup_of, is_nsfw) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
-                    it.platform, it.external_id, url, safe_url(it.canonical_url), author, safe_url(it.author_url), _clip(it.venue, 100),
-                    itype, title, body, lang, genre or "other", safe_url(it.thumb_url), safe_url(it.embed_url), safe_url(it.hls_url), published, now,
+                    it.source_id, lang_detected, now, cluster_id, it.platform, it.external_id, url, canonical,
+                    author, safe_url(it.author_url), _clip(it.venue, 100), itype, title, body, lang, genre or "other",
+                    safe_url(it.thumb_url), safe_url(it.embed_url), safe_url(it.hls_url), published, now,
                     to_signed64(h) if h is not None else None, dup_of, int(it.is_nsfw),
                 ),
             )
@@ -162,6 +197,16 @@ class Ingestor:
 
         if not preserve_metrics:
             self._snapshot(conn, item_id, it, now, res)
+
+    @staticmethod
+    def _ensure_cluster(conn, item_id: int, now: int) -> int:
+        row = conn.execute("SELECT cluster_id FROM items WHERE id=?", (item_id,)).fetchone()
+        if row and row["cluster_id"] is not None:
+            return int(row["cluster_id"])
+        cur = conn.execute("INSERT INTO clusters(created_at,updated_at) VALUES(?,?)", (now, now))
+        cluster_id = int(cur.lastrowid)
+        conn.execute("UPDATE items SET cluster_id=? WHERE id=?", (cluster_id, item_id))
+        return cluster_id
 
     def _snapshot(self, conn, item_id: int, it: RawItem, now: int, res: IngestResult) -> None:
         views, likes, comments, shares = _count(it.views), _count(it.likes), _count(it.comments), _count(it.shares)
