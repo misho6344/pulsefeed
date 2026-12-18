@@ -52,6 +52,20 @@ def test_parse_feed_extracts_atom_rss_fields_language_and_image():
     assert item.external_id.startswith("test:")
 
 
+def test_parse_feed_recovers_malformed_xml_from_publisher():
+    xml = f"""<rss><channel>
+      <item><title>ქართული სიახლე დღეს</title>
+        <link>https://example.com/recovered</link><guid>recovered-1</guid>
+        <pubDate>{formatdate(NOW - 120, usegmt=True)}</pubDate>
+        <description><![CDATA[<p>ქართული ტექსტი აღდგენილი RSS ჩანაწერიდან.</p>]]></description>
+      </item>
+    </channe></rss>"""
+    items = parse_feed(xml, source(), now=NOW)
+    assert len(items) == 1
+    assert items[0].url == "https://example.com/recovered"
+    assert "აღდგენილი RSS" in items[0].body
+
+
 def test_parse_feed_ignores_old_feed_entries_and_invalid_urls():
     xml = f"""<rss><channel>
       <item><title>Old item</title><link>https://example.com/old</link>
