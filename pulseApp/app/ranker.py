@@ -123,6 +123,11 @@ class Ranker:
                 + 0.20 * max(0.0, min(1.0, float(reliability)))
                 + 0.15 * topic
             )
+            # ქართული კონტენტი იღებს ფიქსირებულ პრიორიტეტს, რათა საერთო მრავალენოვან
+            # ფიდში ინგლისურმა მოცულობამ ადგილობრივი პოსტები არ ჩაახშოს.
+            language = (row["lang_detected"] or row["lang"] or "").split("-", 1)[0].lower()
+            if language == "ka":
+                score += 0.35
             grouped.setdefault(key, []).append((row, score))
 
         cards: list[dict] = []

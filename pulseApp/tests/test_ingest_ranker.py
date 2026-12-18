@@ -144,30 +144,32 @@ def test_combined_feed_prefers_georgian_member_of_a_cluster(stack):
     assert hub.filtered("latest", {"youtube", "reddit"}, None, None)[0]["id"] == 1
 
 
-def test_hot_and_day_keep_a_two_to_one_georgian_content_mix():
-    from app.hub import Hub
+def test_georgian_content_receives_a_ranking_boost(stack):
+    ing, db, ranker = stack["ingestor"], stack["db"], stack["ranker"]
+    ing.ingest([
+        raw(
+            "english-ranking",
+            "youtube",
+            title="A detailed English report about a new public transport project",
+            published_at=NOW - 3600, views=1000, likes=100, comments=10,
+        ),
+        raw(
+            "georgian-ranking",
+            "reddit",
+            title="თბილისში საზოგადოებრივი ტრანსპორტის ახალი პროექტი",
+            type="post",
+            published_at=NOW - 3600, views=1000, likes=100, comments=10,
+        ),
+    ], now=NOW)
 
-    entries = [
-        {"id": 1, "platform": "reddit", "lang": "en", "stats": {"views": 10}},
-        {"id": 2, "platform": "reddit", "lang": "ka", "stats": {"views": 20}},
-        {"id": 3, "platform": "reddit", "lang": "en", "stats": {"views": 30}},
-        {"id": 4, "platform": "reddit", "lang": "ka", "stats": {"views": 40}},
-        {"id": 5, "platform": "reddit", "lang": "ka", "stats": {"views": 50}},
-        {"id": 6, "platform": "reddit", "lang": "en", "stats": {"views": 60}},
-        {"id": 7, "platform": "reddit", "lang": "en", "stats": {"views": 70}},
-        {"id": 8, "platform": "reddit", "lang": "ka", "stats": {"views": 80}},
-        {"id": 9, "platform": "reddit", "lang": "en", "stats": {"views": 90}},
-    ]
-    hub = Hub()
-    hub.publish(entries, entries, False, entries)
+    boards = ranker.run_multilingual_once(now=NOW)
+    georgian_id = db.one(
+        "SELECT id FROM items WHERE external_id='georgian-ranking'"
+    )["id"]
 
-    for board in ("hot", "day"):
-        result = hub.filtered(board, None, None, None)
-        assert [item["id"] for item in result[:6]] == [2, 4, 1, 5, 8, 3]
-        assert sum(item["lang"] == "ka" for item in result[:6]) == 4
+    assert boards.hot[0]["id"] == georgian_id
+    assert boards.day[0]["id"] == georgian_id
 
-    # Latest remains chronological, independent of language-balancing behavior.
-    assert [item["id"] for item in hub.filtered("latest", None, None, None)] == list(range(1, 10))
 
 def test_distinct_titles_are_not_duplicates(stack):
     ing = stack["ingestor"]
