@@ -23,4 +23,10 @@ services:
         value: "8000"
       - key: PULSEFEED_REFRESH_SECRET
         sync: false            # იგივე მნიშვნელობა დაამატე GitHub repository secret-შიც
+      - key: EMBEDDING_API_URL
+        sync: false            # OpenAI-compatible multilingual /v1/embeddings endpoint; optional
+      - key: EMBEDDING_API_KEY
+        sync: false            # optional provider credential
+      - key: EMBEDDING_MODEL
+        value: "intfloat/multilingual-e5-small"
     # SQLite-სთვის Render Free საკმარისი არ არის: persistent disk-ისთვის ფასიანი გეგმაა საჭირო.
