@@ -9,6 +9,7 @@ import logging
 import math
 import time
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 from .config import Config
 from .db import DB
@@ -53,7 +54,7 @@ class Ranker:
         legacy = self.run_once(now)
         rows = self.db.query(
             """
-            SELECT i.*, src.name AS source_name, src.lang AS source_lang,
+            SELECT i.*, src.name AS source_name, src.lang AS source_lang, src.feed_url AS source_feed_url,
                    src.reliability AS source_reliability, src.rights AS source_rights,
                    snap.e AS engagement, snap.views, snap.likes, snap.comments, snap.shares
             FROM items i
@@ -130,9 +131,15 @@ class Ranker:
             source_map: dict[str, dict] = {}
             for item, _score in members:
                 legacy_civilge = is_legacy_civilge(item)
-                source_key = (f"id:{item['source_id']}" if item["source_id"] is not None
-                              else "legacy:civilge" if legacy_civilge
-                              else f"{item['platform']}:{item['venue'] or item['author'] or item['id']}")
+                if item["source_id"] is not None:
+                    # Topic feeds from one publisher count as one source, not extra corroboration.
+                    publisher_url = item["source_feed_url"] or item["canonical_url"] or item["url"]
+                    publisher_host = urlsplit(publisher_url).hostname if publisher_url else None
+                    source_key = f"domain:{publisher_host}" if publisher_host else f"id:{item['source_id']}"
+                elif legacy_civilge:
+                    source_key = "legacy:civilge"
+                else:
+                    source_key = f"{item['platform']}:{item['venue'] or item['author'] or item['id']}"
                 source_map.setdefault(source_key, {
                     "name": "Civil.ge" if legacy_civilge else item["source_name"] or item["venue"] or item["platform"],
                     "lang": item["lang_detected"] or item["source_lang"] or item["lang"],
@@ -179,11 +186,16 @@ class Ranker:
             })
         hot = sorted((card for card in cards if card["published_at"] >= now - 72 * 3600),
                      key=lambda card: card["score"], reverse=True)[:self.cfg.board_size]
+        day = sorted(
+            (card for card in cards if card["published_at"] >= now - 24 * 3600),
+            key=lambda card: card["score"],
+            reverse=True,
+        )[:self.cfg.board_size]
         latest = sorted(cards, key=lambda card: card["published_at"], reverse=True)[:self.cfg.board_size]
         self._track_latency(Boards(hot=hot), now)
         self.metrics.gauge("board_size_hot", len(hot))
-        self.metrics.gauge("board_size_day", len(latest))
-        return Boards(hot=hot, day=latest, latest=latest, provisional=legacy.provisional)
+        self.metrics.gauge("board_size_day", len(day))
+        return Boards(hot=hot, day=day, latest=latest, provisional=legacy.provisional)
 
     # ------------------------------------------------------------------
     def _advance_states(self, now: int) -> None:

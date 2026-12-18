@@ -4,10 +4,10 @@
   var I18N = {
     ka: {
       allGenres: "ყველა ჟანრი", noLang: "ენის გარეშე", g_news: "ახალი ამბები", g_sports: "სპორტი", g_music: "მუსიკა", g_gaming: "გეიმინგი", g_entertainment: "გასართობი", g_comedy: "იუმორი", g_tech: "ტექნოლოგიები", g_science: "მეცნიერება", g_business: "ბიზნესი", g_education: "განათლება", g_lifestyle: "ცხოვრების სტილი", g_animals: "ცხოველები", g_other: "სხვა",
-      skip: "გადასვლა კონტენტზე", theme: "თემა", hot: "ტრენდული", day: "უახლესი", pause: "პაუზა", resume: "გაგრძელება",
+      skip: "გადასვლა კონტენტზე", theme: "თემა", hot: "ტრენდული", day: "დღის ტოპი", pause: "პაუზა", resume: "გაგრძელება",
       allTypes: "ყველა ტიპი", video: "ვიდეო", photo: "ფოტო", post: "პოსტი", text: "ტექსტი", allLangs: "ყველა ენა",
       footer: "კონტენტი ეკუთვნის შესაბამის ავტორებს. ტრეკინგი, cookie და ანალიტიკა არ გამოიყენება.",
-      noMatch: "ამ ფილტრებით არაფერი მოიძებნა", noMatchHint: "სცადე სხვა ჟანრი/ენა ან გასუფთავე ფილტრები.", reset: "ფილტრების გასუფთავება", updating: "განახლება…", loading: "იტვირთება…", shown: "ფიდში", updated: "ბოლო განახლება", next: "შემდეგი", inDb: "ბოლო 24 სთ-ში", items: "ელემენტი", quota: "კვოტა", rankedAt: "რეიტინგი", live: "პირდაპირ", paused: "შეჩერებულია", reconnecting: "ვუკავშირდები…",
+      selectPlatform: "კონტენტის სანახავად მონიშნე მინიმუმ ერთი პლატფორმა.", noMatch: "ამ ფილტრებით არაფერი მოიძებნა", noMatchHint: "სცადე სხვა ჟანრი/ენა ან გასუფთავე ფილტრები.", reset: "ფილტრების გასუფთავება", updating: "განახლება…", loading: "იტვირთება…", shown: "ფიდში", updated: "ბოლო განახლება", next: "შემდეგი", inDb: "ბოლო 24 სთ-ში", items: "ელემენტი", quota: "კვოტა", rankedAt: "რეიტინგი", live: "პირდაპირ", paused: "შეჩერებულია", reconnecting: "ვუკავშირდები…",
       views: "ნახვა", likes: "მოწონება", comments: "კომენტარი", perHour: "/სთ", also: "ასევე", readStory: "სტატიის წაკითხვა", sources: "წყაროები",
       newer: "ახალი განახლებები — ჩვენება", warming: "ვაგროვებთ პირველ მონაცემებს — რეიტინგი რამდენიმე წუთში დაიხვეწება.",
       emptyTitle: "ჯერ ცარიელია", emptyBody: "პირველი კადრები ~5 წუთში გამოჩნდება. თუ ცარიელი დარჩა, გადაამოწმე .env (YT_API_KEY) და ტერმინალის ლოგი.",
@@ -15,10 +15,10 @@
     },
     en: {
       allGenres: "All genres", noLang: "No language", g_news: "News", g_sports: "Sports", g_music: "Music", g_gaming: "Gaming", g_entertainment: "Entertainment", g_comedy: "Comedy", g_tech: "Tech", g_science: "Science", g_business: "Business", g_education: "Education", g_lifestyle: "Lifestyle", g_animals: "Animals", g_other: "Other",
-      skip: "Skip to content", theme: "Theme", hot: "Trending", day: "Latest", pause: "Pause", resume: "Resume",
+      skip: "Skip to content", theme: "Theme", hot: "Trending", day: "Top of the day", pause: "Pause", resume: "Resume",
       allTypes: "All types", video: "Video", photo: "Photo", post: "Post", text: "Text", allLangs: "All languages",
       footer: "Content belongs to its respective authors. No tracking, cookies or analytics.",
-      noMatch: "Nothing matches these filters", noMatchHint: "Try another genre/language or clear the filters.", reset: "Clear filters", updating: "Updating…", loading: "Loading…", shown: "In feed", updated: "Last update", next: "next", inDb: "last 24h", items: "items", quota: "quota", rankedAt: "ranking", live: "Live", paused: "Paused", reconnecting: "Reconnecting…",
+      selectPlatform: "Select at least one platform to see content.", noMatch: "Nothing matches these filters", noMatchHint: "Try another genre/language or clear the filters.", reset: "Clear filters", updating: "Updating…", loading: "Loading…", shown: "In feed", updated: "Last update", next: "next", inDb: "last 24h", items: "items", quota: "quota", rankedAt: "ranking", live: "Live", paused: "Paused", reconnecting: "Reconnecting…",
       views: "views", likes: "likes", comments: "comments", perHour: "/h", also: "also", readStory: "Read story", sources: "Sources",
       newer: "New updates — show", warming: "Collecting first data — ranking will sharpen in a few minutes.",
       emptyTitle: "Nothing here yet", emptyBody: "First data appears in ~5 minutes. If it stays empty, check .env (YT_API_KEY) and the terminal log.",
@@ -58,25 +58,35 @@
     return Math.floor(s / 86400) + T.d + " " + T.ago;
   }
   var PLATFORM_NAME = { youtube: "YouTube", reddit: "Reddit", instagram: "Instagram", x: "X", civilge: "X", rss: "X" };
+  var DEFAULT_PLATFORMS = ["youtube", "reddit", "instagram", "x"];
 
   // ---------- მდგომარეობა -------------------------------------------
   var prefs = store("pf_prefs") || {};
+  var storedPlatforms = Array.isArray(prefs.platforms)
+    ? prefs.platforms.map(function (p) { return p === "civilge" || p === "rss" ? "x" : p; }).filter(function (p) { return PLATFORM_NAME[p]; })
+    : null;
+  // Old versions treated [] as "all"; version 2 makes [] an intentional "none".
+  var initialPlatforms = storedPlatforms === null
+    ? DEFAULT_PLATFORMS.slice()
+    : prefs.version === 2
+      ? storedPlatforms
+      : storedPlatforms.length ? storedPlatforms : DEFAULT_PLATFORMS.slice();
   var state = {
-    board: prefs.board === "latest" ? "latest" : "hot",
-    platforms: Array.isArray(prefs.platforms) ? prefs.platforms.map(function (p) { return p === "civilge" || p === "rss" ? "x" : p; }).filter(function (p) { return PLATFORM_NAME[p]; }) : [],
+    board: prefs.board === "latest" || prefs.board === "day" ? "day" : "hot",
+    platforms: initialPlatforms,
     type: prefs.type || "", lang: prefs.lang || "", genre: prefs.genre || "",
     paused: false,
     head: [], tail: [], next: null, items: new Map(),
     pending: null, es: null, loading: false, token: 0,
   };
-  function savePrefs() { store("pf_prefs", { board: state.board, platforms: state.platforms, type: state.type, lang: state.lang, genre: state.genre }); }
+  function savePrefs() { store("pf_prefs", { version: 2, board: state.board, platforms: state.platforms, type: state.type, lang: state.lang, genre: state.genre }); }
   function theme(t) { document.documentElement.setAttribute("data-theme", t); store("pf_theme", t); }
   theme(store("pf_theme") || "dark");
 
   function query(extra) {
     var q = new URLSearchParams();
     q.set("board", state.board);
-    if (state.platforms.length) q.set("platforms", state.platforms.join(","));
+    q.set("platforms", state.platforms.join(","));
     if (state.type) q.set("type", state.type);
     if (state.lang) q.set("lang", state.lang);
     if (state.genre) q.set("genre", state.genre);
@@ -671,13 +681,14 @@
     empty.hidden = ids.length > 0;
     empty.textContent = "";
     if (!empty.hidden) {
-      var filtered = state.type || state.lang || state.genre || state.platforms.length;
-      empty.appendChild(el("strong", null, filtered ? T.noMatch : T.emptyTitle));
-      empty.appendChild(document.createTextNode(filtered ? T.noMatchHint : T.emptyBody));
+      var noPlatforms = state.platforms.length === 0;
+      var filtered = noPlatforms || state.platforms.length !== DEFAULT_PLATFORMS.length || state.type || state.lang || state.genre;
+      empty.appendChild(el("strong", null, noPlatforms ? T.selectPlatform : filtered ? T.noMatch : T.emptyTitle));
+      if (!noPlatforms) empty.appendChild(document.createTextNode(filtered ? T.noMatchHint : T.emptyBody));
       if (filtered) {
         var rb = el("button", "ghost", T.reset);
         rb.type = "button";
-        rb.addEventListener("click", function () { state.type = ""; state.lang = ""; state.genre = ""; state.platforms = []; syncControls(); reload(); });
+        rb.addEventListener("click", function () { state.type = ""; state.lang = ""; state.genre = ""; state.platforms = DEFAULT_PLATFORMS.slice(); syncControls(); reload(); });
         empty.appendChild(el("br"));
         empty.appendChild(rb);
       }

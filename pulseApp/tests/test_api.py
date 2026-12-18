@@ -51,6 +51,17 @@ def test_feed_filters(client):
     assert [e["lang"] for e in client.get("/api/v1/feed?lang=ka").json()["items"]] == ["ka"]
 
 
+def test_empty_platform_selection_returns_no_content(client):
+    from app.hub import parse_platforms
+
+    assert parse_platforms(None) is None
+    assert parse_platforms("") == set()
+    response = client.get("/api/v1/feed?platforms=")
+    assert response.status_code == 200
+    assert response.json()["items"] == []
+    assert response.json()["total"] == 0
+
+
 def test_news_rss_is_included_in_unified_x_filter(client):
     svc = client.app.state.svc
     svc.hub.entries["hot"] = [{

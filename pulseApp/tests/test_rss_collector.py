@@ -8,7 +8,7 @@ from app.config import Config
 from app.services import Services
 from app.embeddings import cosine_similarity, merge_story_clusters
 from app.genres import genre_for_rss
-from tests.conftest import NOW
+from tests.conftest import NOW, add_item
 
 
 def source(source_id=1, slug="test", lang="ka", rights="excerpt"):
@@ -180,18 +180,32 @@ def test_source_registry_loads_outside_social_seed_sources(tmp_path):
         # Legacy source seeding remains limited to the existing social collectors.
         assert svc.db.one("SELECT COUNT(*) c FROM sources WHERE active=1")["c"] == 2
         svc.load_source_registry()
-        assert svc.db.one("SELECT COUNT(*) c FROM sources WHERE platform='rss' AND active=1")["c"] == 15
+        assert svc.db.one("SELECT COUNT(*) c FROM sources WHERE platform='rss' AND active=1")["c"] == 21
         langs = {row["lang"] for row in svc.db.query(
             "SELECT DISTINCT lang FROM sources WHERE platform='rss' AND active=1"
         )}
         assert langs == {"ka", "ru", "en"}
         assert svc.db.one(
             "SELECT COUNT(*) c FROM sources WHERE platform='rss' AND active=1 AND rights='excerpt'"
-        )["c"] == 15
+        )["c"] == 21
         svc.seed_sources()
-        assert svc.db.one("SELECT COUNT(*) c FROM sources WHERE platform='rss' AND active=1")["c"] == 15
+        assert svc.db.one("SELECT COUNT(*) c FROM sources WHERE platform='rss' AND active=1")["c"] == 21
     finally:
         svc.db.close()
+
+
+def test_multilingual_day_board_is_top_of_last_24_hours_and_latest_is_chronological(stack):
+    db, ranker = stack["db"], stack["ranker"]
+    old = add_item(db, "rss", "older-than-day", published=NOW - 30 * 3600, itype="post")
+    first = add_item(db, "rss", "day-first", published=NOW - 8 * 3600, itype="post")
+    newest = add_item(db, "rss", "day-newest", published=NOW - 2 * 3600, itype="post")
+
+    boards = ranker.run_multilingual_once(now=NOW)
+
+    assert {item["id"] for item in boards.day} == {first, newest}
+    assert old not in {item["id"] for item in boards.day}
+    assert [item["id"] for item in boards.latest] == [newest, first, old]
+    assert boards.day[0]["score"] >= boards.day[1]["score"]
 
 
 def test_rss_items_and_fetch_logs_have_separate_retention(stack):
@@ -304,9 +318,13 @@ def test_cluster_language_filter_matches_every_publisher_language():
 
 
 
-def test_rss_topic_classifier_supports_three_languages():
+def test_rss_topic_classifier_supports_georgian_and_other_languages():
     assert genre_for_rss("AI technology startup", "") == "tech"
     assert genre_for_rss("ეკონომიკის ზრდა და ბიზნესი", "") == "business"
     assert genre_for_rss("Научное исследование", "") == "science"
     assert genre_for_rss("Football championship", "") == "sports"
+    assert genre_for_rss("სკოლებისა და უნივერსიტეტების ახალი სასწავლო პროგრამა", "") == "education"
+    assert genre_for_rss("ჯანდაცვის სისტემის ახალი ამბები", "") == "lifestyle"
+    assert genre_for_rss("რაგბის ჩემპიონატის ფინალი", "") == "sports"
+    assert genre_for_rss("თბილისში ახალი მუსიკალური კონცერტი გაიმართება", "") == "music"
     assert genre_for_rss("General political headline", "") == "news"

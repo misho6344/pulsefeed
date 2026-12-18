@@ -43,28 +43,58 @@ def genre_for_youtube(category_id: str | None) -> str:
 
 
 def genre_for_rss(title: str | None, body: str | None) -> str:
-    """Small deterministic topic classifier for RSS headlines; defaults to general news."""
+    """Multilingual deterministic classifier, including Georgian RSS headlines."""
     text = f"{title or ''} {body or ''}".lower()
     keywords = {
         "tech": (
             "technology", "artificial intelligence", "cybersecurity", "software", "startup",
-            "ტექნოლოგ", "ხელოვნური ინტელექტ", "კიბერუსაფრთხ", "технолог", "искусственн",
+            "ტექნოლოგ", "ხელოვნური ინტელექტ", "კიბერუსაფრთხ", "პროგრამ", "აპლიკაცი", "სტარტაპ",
+            "технолог", "искусственн", "кибербезопас", "программ",
         ),
         "science": (
-            "science", "scientific", "research", "study", "discovery", "მეცნიერ", "კვლევა",
-            "აღმოჩენა", "наук", "исследован", "учен",
+            "science", "scientific", "research", "study", "discovery", "climate", "environment",
+            "მეცნიერ", "კვლევა", "აღმოჩენა", "ექსპერიმენტ", "ლაბორატორ", "კლიმატ", "ეკოლოგ",
+            "გარემოს დაც", "биолог", "наук", "исследован", "учен", "климат",
         ),
         "business": (
             "business", "economy", "economic", "market", "finance", "company", "stocks",
-            "ბიზნეს", "ეკონომ", "ფინანს", "ბაზარ", "компан", "эконом", "бизнес", "финанс", "рынок",
+            "investment", "bank", "inflation", "ბიზნეს", "ეკონომ", "ფინანს", "ბაზარ", "კომპანი",
+            "ინვესტ", "საფონდო", "ბანკ", "ინფლაცი", "მეწარმ", "კომერც", "სოფლის მეურნ", "აგრო",
+            "компан", "эконом", "бизнес", "финанс", "рынок", "инвест", "банк",
         ),
         "sports": (
-            "sports", "football", "soccer", "basketball", "tennis", "სპორტ", "ფეხბურთ",
-            "კალათბურთ", "спорт", "футбол", "баскетбол",
+            "sports", "football", "soccer", "basketball", "tennis", "rugby", "championship",
+            "სპორტ", "ფეხბურთ", "კალათბურთ", "რაგბი", "ჩოგბურთ", "ოლიმპიად", "ჩემპიონატ", "ტურნირ",
+            "спорт", "футбол", "баскетбол", "регби", "теннис",
+        ),
+        "education": (
+            "education", "school", "university", "student", "curriculum",
+            "განათლებ", "სკოლ", "უნივერსიტეტ", "სტუდენტ", "სასწავლო", "აკადემი", "ლექცი",
+            "образован", "школ", "университет", "студент",
+        ),
+        "animals": (
+            "animals", "animal", "pets", "cats", "dogs", "ცხოველ", "ძაღლ", "კატა", "ვეტერინ",
+            "животн", "собак", "кошк",
+        ),
+        "gaming": (
+            "gaming", "video game", "esports", "ვიდეოთამაშ", "გეიმინგ", "киберспорт", "видеоигр",
+        ),
+        "music": (
+            "music", "concert", "album", "song", "მუსიკ", "კონცერტ", "ალბომ", "სიმღერ",
+            "музык", "концерт", "альбом", "песн",
+        ),
+        "comedy": (
+            "comedy", "humor", "იუმორ", "ხუმრობ", "комеди", "юмор",
         ),
         "entertainment": (
-            "entertainment", "cinema", "movie", "film", "music", "კინო", "ფილმ", "მუსიკ",
-            "кино", "фильм", "музык",
+            "entertainment", "cinema", "movie", "film", "actor", "theatre", "showbiz",
+            "კინო", "ფილმ", "სერიალ", "მსახიობ", "თეატრ", "შოუბიზნ", "ხელოვნ", "ლიტერატურ",
+            "кино", "фильм", "сериал", "актёр", "театр",
+        ),
+        "lifestyle": (
+            "health", "medicine", "medical", "wellness", "travel", "tourism", "food",
+            "ჯანდაც", "მედიცინ", "ჯანმრთელ", "მოგზაურ", "ტურიზმ", "კვებ", "ჯანსაღ",
+            "здравоохран", "медицин", "здоров", "путешеств", "туризм",
         ),
     }
     for genre, terms in keywords.items():

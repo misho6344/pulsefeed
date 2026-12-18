@@ -11,7 +11,7 @@ ALIASES = {"yt": "youtube", "rd": "reddit", "ig": "instagram", "tw": "x", "x": "
 
 
 def parse_platforms(value: str | None) -> set[str] | None:
-    if not value:
+    if value is None:
         return None
     out = {ALIASES[p.strip().lower()] for p in value.split(",") if p.strip().lower() in ALIASES}
     return out   # ცარიელი სიმრავლე = არცერთი ცნობილი პლატფორმა
