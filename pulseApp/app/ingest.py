@@ -11,7 +11,7 @@ from .db import DB, to_signed64, to_unsigned64
 from .dedupe import SimhashIndex, simhash
 from .genres import GENRES
 from .metrics import Metrics
-from .models import RawItem, canonicalize_url, guess_lang, safe_url
+from .models import RawItem, canonicalize_url, guess_content_lang, guess_lang, safe_url
 from .ranking import engagement
 
 log = logging.getLogger("pulsefeed.ingest")
@@ -109,7 +109,7 @@ class Ingestor:
             else:
                 lang_detected = guess_lang(body)
         else:
-            lang_detected = guess_lang(f"{title or ''} {body or ''}")
+            lang_detected = guess_content_lang(title, body)
         if it.source_id and lang_detected not in {"ka", "ru", "en"}:
             lang_detected = None
         lang = lang_detected or source_lang or it.lang
