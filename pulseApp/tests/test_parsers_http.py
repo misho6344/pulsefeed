@@ -8,7 +8,7 @@ import pytest
 from app.collectors.reddit import _extract_preview_image_from_html, enrich_from_post_records, parse_archive_posts
 from app.collectors.youtube import parse_videos
 from app.http import RATE, FetchError, fetch_with_policy
-from app.models import guess_lang, safe_url
+from app.models import guess_content_lang, guess_lang, safe_url
 
 YT = {
     "kind": "youtube#videoListResponse",
@@ -209,6 +209,28 @@ def test_youtube_georgia_search_uses_separate_georgian_queries():
     assert "ქართული სპორტი" in GEORGIA_SEARCH_QUERIES
     assert len(GEORGIA_SEARCH_QUERIES) >= 5
     assert all("|" not in query for query in GEORGIA_SEARCH_QUERIES)
+
+
+
+def test_reddit_georgian_title_survives_long_english_body():
+    payload = {"data": [{
+        "id": "mixedgeo1", "title": "ქართული ამბები თბილისში",
+        "selftext": "This is a long English explanation. " * 80,
+        "author": "writer", "subreddit": "sakartvelo", "created_utc": 1781604000,
+    }]}
+    items = parse_archive_posts(payload)
+    assert len(items) == 1 and items[0].lang == "ka"
+
+
+def test_reddit_georgian_body_is_detected_with_english_title():
+    payload = {"data": [{
+        "id": "mixedgeo2", "title": "Community update",
+        "selftext": "დღეს თბილისში მნიშვნელოვანი ამბავი მოხდა. " * 8,
+        "author": "writer", "subreddit": "sakartvelo", "created_utc": 1781604000,
+    }]}
+    items = parse_archive_posts(payload)
+    assert len(items) == 1 and items[0].lang == "ka"
+
 
 
 def test_guess_lang():
