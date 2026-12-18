@@ -556,7 +556,7 @@
     if (it.platform === "rss") {
       if (it.body) {
         var articlePreview = el("p", "post-preview");
-        var cleanArticle = String(it.body).replace(/\\s+/g, " ").trim();
+        var cleanArticle = String(it.body).replace(/\s+/g, " ").trim();
         articlePreview.textContent = cleanArticle.length > 260 ? cleanArticle.slice(0, 257) + "…" : cleanArticle;
         body.appendChild(articlePreview);
       }
