@@ -16,3 +16,13 @@ pulseApp/data/
 Thumbs.db
 .idea/
 .vscode/
+
+
+# Secrets and local credentials (never commit real values)
+.env
+.env.*
+!.env.example
+api_key.txt
+**/api_key.txt
+*.pem
+*.key
