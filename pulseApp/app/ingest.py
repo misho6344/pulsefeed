@@ -1,6 +1,7 @@
 """Normalizer + დედუპლიკაცია + snapshot-ების ჩაწერა. კოლექტორები მხოლოდ RawItem-ებს აწვდიან."""
 from __future__ import annotations
 
+import json
 import logging
 import time
 from dataclasses import dataclass
@@ -105,6 +106,7 @@ class Ingestor:
             (it.platform, it.external_id),
         ).fetchone()
         canonical_match = None
+        cluster_match = None
         if row is None:
             canonical_match = conn.execute(
                 "SELECT id, platform, external_id, source_id, cluster_id FROM items "
@@ -116,6 +118,11 @@ class Ingestor:
                 row = None
             else:
                 row = canonical_match
+            if it.source_id and canonical_match is None:
+                cluster_match = conn.execute(
+                    "SELECT id FROM clusters WHERE canonical_url=? AND updated_at>=? ORDER BY updated_at DESC LIMIT 1",
+                    (canonical, now - 30 * 86400),
+                ).fetchone()
         if row:
             item_id = row["id"]
             if is_civilge:
@@ -147,6 +154,8 @@ class Ingestor:
                      safe_url(it.hls_url), int(it.is_nsfw), genre, lang, lang_detected,
                      it.source_id, now, _clip(it.venue, 100), item_id),
                 )
+            if row["cluster_id"] is not None:
+                self._refresh_cluster(conn, int(row["cluster_id"]), now)
             if is_civilge:
                 has_metrics = conn.execute(
                     "SELECT 1 FROM snapshots WHERE item_id=? AND "
@@ -162,6 +171,8 @@ class Ingestor:
             cluster_id = None
             if it.source_id and canonical_match:
                 cluster_id = self._ensure_cluster(conn, canonical_match["id"], now)
+            elif it.source_id and cluster_match:
+                cluster_id = int(cluster_match["id"])
             elif match_id is not None:
                 matched = conn.execute(
                     "SELECT id, source_id, lang_detected, lang, cluster_id FROM items WHERE id=?", (match_id,)
@@ -176,7 +187,9 @@ class Ingestor:
                     cluster_id = self._ensure_cluster(conn, match_id, now)
             if it.source_id and cluster_id is None and dup_of is None:
                 cur_cluster = conn.execute(
-                    "INSERT INTO clusters(created_at,updated_at) VALUES(?,?)", (now, now)
+                    "INSERT INTO clusters(created_at,updated_at,title,summary,canonical_url,lang,genre,image_url,last_seen_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?)",
+                    (now, now, title, body, canonical, lang, genre or "other", safe_url(it.thumb_url), published),
                 )
                 cluster_id = cur_cluster.lastrowid
             cur = conn.execute(
@@ -196,6 +209,8 @@ class Ingestor:
                 res.duplicates += 1
             elif h is not None:
                 self.index.add(item_id, h, now)
+            if cluster_id is not None:
+                self._refresh_cluster(conn, int(cluster_id), now)
             res.new += 1
 
         if not preserve_metrics:
@@ -206,10 +221,57 @@ class Ingestor:
         row = conn.execute("SELECT cluster_id FROM items WHERE id=?", (item_id,)).fetchone()
         if row and row["cluster_id"] is not None:
             return int(row["cluster_id"])
-        cur = conn.execute("INSERT INTO clusters(created_at,updated_at) VALUES(?,?)", (now, now))
+        item = conn.execute(
+            "SELECT title,body,canonical_url,url,lang_detected,lang,genre,thumb_url,published_at "
+            "FROM items WHERE id=?", (item_id,)
+        ).fetchone()
+        cur = conn.execute(
+            "INSERT INTO clusters(created_at,updated_at,title,summary,canonical_url,lang,genre,image_url,last_seen_at,primary_item_id) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (now, now, item["title"], item["body"], item["canonical_url"] or item["url"],
+             item["lang_detected"] or item["lang"], item["genre"], item["thumb_url"],
+             item["published_at"], item_id),
+        )
         cluster_id = int(cur.lastrowid)
         conn.execute("UPDATE items SET cluster_id=? WHERE id=?", (cluster_id, item_id))
+        Ingestor._refresh_cluster(conn, cluster_id, now)
         return cluster_id
+
+    @staticmethod
+    def _refresh_cluster(conn, cluster_id: int, now: int) -> None:
+        members = conn.execute(
+            "SELECT i.id,i.title,i.body,i.canonical_url,i.url,i.lang_detected,i.lang,i.genre,i.thumb_url,"
+            "i.published_at,i.source_id,i.platform,i.venue,i.author,s.name AS source_name,s.lang AS source_lang,"
+            "s.rights AS source_rights FROM items i LEFT JOIN sources s ON s.id=i.source_id "
+            "WHERE i.cluster_id=? ORDER BY i.published_at DESC,i.id DESC",
+            (cluster_id,),
+        ).fetchall()
+        if not members:
+            return
+        best = members[0]
+        sources = []
+        seen = set()
+        for item in members:
+            key = f"source:{item['source_id']}" if item["source_id"] is not None else f"{item['platform']}:{item['venue'] or item['author'] or item['id']}"
+            if key in seen:
+                continue
+            seen.add(key)
+            sources.append({
+                "name": item["source_name"] or item["venue"] or item["platform"],
+                "lang": item["lang_detected"] or item["source_lang"] or item["lang"],
+                "url": item["url"],
+                "rights": item["source_rights"] or "full_ok",
+            })
+        conn.execute(
+            "UPDATE clusters SET title=COALESCE(?,title), summary=COALESCE(?,summary), "
+            "canonical_url=COALESCE(?,canonical_url), lang=COALESCE(?,lang), genre=COALESCE(?,genre), "
+            "image_url=COALESCE(?,image_url), last_seen_at=?, primary_item_id=?, source_count=?, "
+            "sources_json=?, updated_at=? WHERE id=?",
+            (best["title"], best["body"], best["canonical_url"] or best["url"],
+             best["lang_detected"] or best["source_lang"] or best["lang"], best["genre"], best["thumb_url"],
+             max(item["published_at"] for item in members), best["id"], len(sources),
+             json.dumps(sources, ensure_ascii=False), now, cluster_id),
+        )
 
     def _snapshot(self, conn, item_id: int, it: RawItem, now: int, res: IngestResult) -> None:
         views, likes, comments, shares = _count(it.views), _count(it.likes), _count(it.comments), _count(it.shares)
