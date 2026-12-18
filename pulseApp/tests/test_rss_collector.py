@@ -199,25 +199,14 @@ def test_rss_items_and_fetch_logs_have_separate_retention(stack):
         "INSERT INTO fetch_log(source_id,started_at,finished_at,status) VALUES(?,?,?,'ok')",
         (source_id, NOW - 31 * 86400, NOW - 31 * 86400),
     )
-    info = stack["ranker"].db  # exercise maintenance through the service owning this DB
     from app.services import Services
-    svc = Services(stack["cfg"])
-    svc.db.close()
-    # Use a lightweight service object without re-opening the test DB.
-    class Holder:
-        pass
-    holder = Holder()
-    holder.cfg = stack["cfg"]
-    holder.db = db
-    holder.index = stack["index"]
     from app.hub import Hub
-    holder.hub = Hub()
-    from app.services import Services
+    # Reuse the fixture database without opening or mutating another DB connection.
     maintenance = Services.__new__(Services)
     maintenance.cfg = stack["cfg"]
     maintenance.db = db
     maintenance.index = stack["index"]
-    maintenance.hub = holder.hub
+    maintenance.hub = Hub()
     result = maintenance.maintenance_sync(now=NOW)
     assert result["items_deleted"] == 1
     assert result["fetch_logs_deleted"] == 1
