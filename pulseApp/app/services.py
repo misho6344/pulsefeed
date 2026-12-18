@@ -114,18 +114,67 @@ class Services:
         cut_snap = now - cfg.snapshot_retention_days * 86400
         cut_item = now - cfg.retention_days * 86400
         cut_x = now - cfg.x_max_age_days * 86400
-        expired = "(platform IN ('x','civilge') AND first_seen_at < ?) OR (platform NOT IN ('x','civilge') AND first_seen_at < ?)"
+        cut_rss = now - 7 * 86400
+        cut_history = now - 30 * 86400
+        expired = (
+            "(source_id IS NOT NULL AND COALESCE(fetched_at,first_seen_at) < ?) OR "
+            "(source_id IS NULL AND ((platform IN ('x','civilge') AND first_seen_at < ?) OR "
+            "(platform NOT IN ('x','civilge') AND first_seen_at < ?)))"
+        )
+        params = (cut_rss, cut_x, cut_item)
+        # Keep cluster snapshots and source links current before pruning their short-lived items.
+        cluster_ids = [r["cluster_id"] for r in self.db.query(
+            f"SELECT DISTINCT cluster_id FROM items WHERE cluster_id IS NOT NULL AND {expired}", params
+        )]
+        for cluster_id in cluster_ids:
+            live = self.db.query(
+                f"SELECT i.id,i.title,i.body,i.canonical_url,i.url,i.lang_detected,i.lang,i.genre,i.thumb_url,"
+                f"i.published_at,i.source_id,i.platform,i.venue,i.author,s.name AS source_name,s.lang AS source_lang,"
+                f"s.rights AS source_rights FROM items i LEFT JOIN sources s ON s.id=i.source_id "
+                f"WHERE i.cluster_id=? AND NOT ({expired}) ORDER BY i.published_at DESC,i.id DESC",
+                (cluster_id, *params),
+            )
+            if live:
+                sources = []
+                seen = set()
+                for item in live:
+                    key = f"source:{item['source_id']}" if item["source_id"] is not None else f"{item['platform']}:{item['venue'] or item['author'] or item['id']}"
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    sources.append({
+                        "name": item["source_name"] or item["venue"] or item["platform"],
+                        "lang": item["lang_detected"] or item["source_lang"] or item["lang"],
+                        "url": item["url"], "rights": item["source_rights"] or "full_ok",
+                    })
+                best = live[0]
+                self.db.execute(
+                    "UPDATE clusters SET primary_item_id=?,source_count=?,sources_json=?,"
+                    "title=COALESCE(?,title),summary=COALESCE(?,summary),"
+                    "canonical_url=COALESCE(?,canonical_url),lang=COALESCE(?,lang),"
+                    "genre=COALESCE(?,genre),image_url=COALESCE(?,image_url) WHERE id=?",
+                    (best["id"], len(sources), json.dumps(sources, ensure_ascii=False), best["title"], best["body"],
+                     best["canonical_url"] or best["url"], best["lang_detected"] or best["source_lang"] or best["lang"],
+                     best["genre"], best["thumb_url"], cluster_id),
+                )
+            else:
+                self.db.execute("UPDATE clusters SET primary_item_id=NULL WHERE id=?", (cluster_id,))
         with self.db.tx() as c:
             s = c.execute("DELETE FROM snapshots WHERE taken_at < ?", (cut_snap,)).rowcount
-            c.execute(f"DELETE FROM snapshots WHERE item_id IN (SELECT id FROM items WHERE {expired})", (cut_x, cut_item))
-            c.execute(f"DELETE FROM scores WHERE item_id IN (SELECT id FROM items WHERE {expired})", (cut_x, cut_item))
-            c.execute(f"UPDATE items SET dup_of=NULL WHERE dup_of IN (SELECT id FROM items WHERE {expired})", (cut_x, cut_item))
-            i = c.execute(f"DELETE FROM items WHERE {expired}", (cut_x, cut_item)).rowcount
-            # body 30 დღის შემდეგ აღარ გვჭირდება (დედუპი უკვე გაკეთებულია)
+            c.execute(f"DELETE FROM snapshots WHERE item_id IN (SELECT id FROM items WHERE {expired})", params)
+            c.execute(f"DELETE FROM scores WHERE item_id IN (SELECT id FROM items WHERE {expired})", params)
+            c.execute(f"UPDATE items SET dup_of=NULL WHERE dup_of IN (SELECT id FROM items WHERE {expired})", params)
+            i = c.execute(f"DELETE FROM items WHERE {expired}", params).rowcount
+            f = c.execute("DELETE FROM fetch_log WHERE started_at < ?", (cut_history,)).rowcount
+            k = c.execute(
+                "DELETE FROM clusters WHERE updated_at < ? AND NOT EXISTS "
+                "(SELECT 1 FROM items WHERE items.cluster_id=clusters.id)", (cut_history,)
+            ).rowcount
         pruned = self.index.prune(now - DEDUPE_LOOKBACK_S)
         self.hub.cleanup()
         self.db.execute("PRAGMA wal_checkpoint(PASSIVE)")
-        return {"snapshots_deleted": s, "items_deleted": i, "index_pruned": pruned}
+        return {"snapshots_deleted": s, "items_deleted": i, "fetch_logs_deleted": f,
+                "clusters_deleted": k, "index_pruned": pruned}
 
     async def maintenance_loop(self) -> None:
         while True:
