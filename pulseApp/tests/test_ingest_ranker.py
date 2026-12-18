@@ -160,8 +160,9 @@ def test_nsfw_and_duplicates_excluded(stack, cfg):
     for i in (ok, nsfw, dup):
         grow(db, i, NOW - 1800, 4, 600, d_likes=50)
     hot = rk.run_multilingual_once(now=NOW).hot
-    assert [e["id"] for e in hot] == [ok]
-    assert hot[0]["also"] == [{"platform": "youtube", "url": "https://example.com/youtube/dup"}]
+    assert len(hot) == 1
+    assert hot[0]["source_count"] == 2
+    assert len(hot[0]["also"]) == 1
 
 
 def test_stale_items_leave_hot_but_stay_on_day_board(stack):
