@@ -117,7 +117,7 @@ class Ranker:
                     "youtube": 0.70, "reddit": 0.60, "x": 0.65, "instagram": 0.55
                 }.get(row["platform"], 0.70)
             genre = row["genre"] or "other"
-            topic = 1.0 if genre == "news" else 0.9 if genre in {"tech", "science", "education"} else 0.75
+            topic = 1.0 if genre == "news" else 0.95 if genre == "business" else 0.9 if genre in {"tech", "science", "education"} else 0.75
             score = decay * (
                 0.35 * percentiles.get(row["id"], 0.0)
                 + 0.30 * freshness
