@@ -37,7 +37,16 @@ CREATE TABLE IF NOT EXISTS clusters (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   score REAL NOT NULL DEFAULT 0,
-  primary_item_id INTEGER
+  primary_item_id INTEGER,
+  title TEXT,
+  summary TEXT,
+  canonical_url TEXT,
+  lang TEXT,
+  genre TEXT,
+  image_url TEXT,
+  last_seen_at INTEGER,
+  source_count INTEGER NOT NULL DEFAULT 0,
+  sources_json TEXT
 );
 
 CREATE TABLE IF NOT EXISTS items (
@@ -153,6 +162,16 @@ class DB:
             self.conn.execute("PRAGMA synchronous=NORMAL")
             self.conn.execute("PRAGMA busy_timeout=30000")
             self.conn.executescript(SCHEMA)
+            cluster_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(clusters)")}
+            cluster_additions = {
+                "title": "TEXT", "summary": "TEXT", "canonical_url": "TEXT", "lang": "TEXT",
+                "genre": "TEXT", "image_url": "TEXT", "last_seen_at": "INTEGER",
+                "source_count": "INTEGER NOT NULL DEFAULT 0", "sources_json": "TEXT",
+            }
+            for name, declaration in cluster_additions.items():
+                if name not in cluster_cols:
+                    self.conn.execute(f"ALTER TABLE clusters ADD COLUMN {name} {declaration}")
+
             source_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(sources)")}
             source_additions = {
                 "slug": "TEXT", "name": "TEXT", "feed_url": "TEXT", "lang": "TEXT",
