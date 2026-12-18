@@ -128,5 +128,15 @@
     "interval_s": 900,
     "rights": "excerpt",
     "enabled": true
+  },
+  {
+    "slug": "themoscowtimes-en",
+    "name": "The Moscow Times",
+    "feed_url": "https://www.themoscowtimes.com/rss/news",
+    "lang": "en",
+    "reliability": 0.85,
+    "interval_s": 900,
+    "rights": "excerpt",
+    "enabled": true
   }
 ]
