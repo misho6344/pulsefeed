@@ -63,7 +63,7 @@ def _published(value: str) -> int | None:
 
 def _description_text(value: str) -> str:
     value = unescape(re.sub(r"<[^>]+>", " ", value or ""))
-    return re.sub(r"\s+", " ", value).strip()[:12000]
+    return re.sub(r"\s+", " ", value).strip()[:600]
 
 
 def parse_civilge_feed(xml: str, now: int | None = None) -> list[RawItem]:
