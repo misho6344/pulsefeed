@@ -313,20 +313,16 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
                     ev = hub.event               # ჯერ ვიღებთ event-ს, მერე ვამოწმებთ gen-ს → გამოქვეყნება არ დაგვეკარგება
                     if hub.gen != last_gen:
                         last_gen = hub.gen
-                        lst = hub.filtered(board, plat, itype, lang_filter, genre_filter)[: cfg.page_size]
+                        snap = hub.snapshot(board, plat, itype, lang_filter, genre_filter, cfg.page_size)
+                        lst = snap.lst
                         new = [e for e in lst if e["id"] not in known]
                         known = {e["id"] for e in lst} | known
                         if len(known) > 5000:
                             known = {e["id"] for e in lst}
                             new = list(lst)
-                        data = {
-                            "gen": last_gen, "generated_at": hub.generated_at,
-                            "ids": [e["id"] for e in lst], "new": new,
-                            "stats": {str(e["id"]): {"stats": e["stats"], "rate": e["rate"]} for e in lst},
-                            "provisional": any(e["provisional"] for e in lst),
-                            "facets": hub.facets(board, plat, itype, lang_filter, genre_filter), "total": len(hub.filtered(board, plat, itype, lang_filter, genre_filter)),
-                        }
-                        yield f"id: {last_gen}\nevent: rank\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
+                        # base JSON გენერაციის მიხედვით ერთხელ შედგება; კლიენტს მხოლოდ "new" ემატება
+                        body = f'{snap.base_json},"new":{json.dumps(new, separators=(",", ":"))}}}'
+                        yield f"id: {last_gen}\nevent: rank\ndata: {body}\n\n"
                     try:
                         await asyncio.wait_for(ev.wait(), SSE_HEARTBEAT_S)
                     except asyncio.TimeoutError:

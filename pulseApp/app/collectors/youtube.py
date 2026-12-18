@@ -41,7 +41,7 @@ GEORGIA_SEARCH_QUERIES = tuple(q for g in GEORGIA_GENRES for q in GEORGIA_GENRE_
 # კატეგორია, რომელიც ზოგადია — ამ შემთხვევაში ძიების ჟანრი იმარჯვებს.
 GENERIC_CATEGORY_GENRES = {"other", "entertainment", "lifestyle"}
 SEARCH_COST = 100            # search.list-ის ერთეული (იგივე დღიური ბიუჯეტიდან)
-SEARCH_DAILY_LIMIT = 12      # 12 × 100 = 1200 ერთეული დღეში; დანარჩენი განახლებას და ჩარტებს რჩება
+SEARCH_DAILY_LIMIT = 24      # 24 × 100 = 2400 ერთეული დღეში (ჟანრზე ორი ძიება დღეში)
 RATE_KEY = "youtube"
 
 
