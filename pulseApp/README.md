@@ -56,7 +56,7 @@ Instagram და X ცალკე, ექსპერიმენტული �
 
 ## სამენოვანი RSS წყაროები
 
-წყაროების registry არის `config/sources.json`; თითოეულ არხს აქვს საკუთარი ენა, სანდოობის წონა, ინტერვალი და უფლებების რეჟიმი. ამჟამად ჩართულია 14 არხი ქართულ, რუსულ და ინგლისურ ენებზე: Civil.ge (KA/EN), Publika, რადიო თავისუფლება, OC Media, Meduza, BBC Russian, Настоящее Время, DW Russian, BBC News, The Guardian World, Al Jazeera, NPR და The Moscow Times (EN).
+წყაროების registry არის `config/sources.json`; თითოეულ არხს აქვს საკუთარი ენა, სანდოობის წონა, ინტერვალი და უფლებების რეჟიმი. ამჟამად ჩართულია 15 არხი ქართულ, რუსულ და ინგლისურ ენებზე: Civil.ge (KA/EN), Publika, რადიო თავისუფლება, Netgazeti, OC Media, Meduza, BBC Russian, Настоящее Время, DW Russian, BBC News, The Guardian World, Al Jazeera, NPR და The Moscow Times (EN).
 
 The Moscow Times-ის ოფიციალური RSS გვერდი: https://www.themoscowtimes.com/page/rss — ინგლისური Latest Articles feed: https://www.themoscowtimes.com/rss/news.
 
@@ -65,7 +65,7 @@ The Moscow Times-ის ოფიციალური RSS გვერდი: h
 - Feed-ში ენა არის სტატიის აღმოჩენილი ენა; `sources.lang` არის საწყისი მინიშნება.
 - `excerpt` ინახავს/აბრუნებს მაქსიმუმ 600 სიმბოლოს; `summary_only` — 280-ს; `full_ok` — მაქსიმუმ 12,000-ს. შეზღუდვა სერვერზე სრულდება.
 - სტატიები იხსნება შიდა Reader-ში; წყაროების canonical ბმულები ცალკე ჩანს.
-- Netgazeti (Cloudflare / curl_cffi) და HTML-only BM.ge, Reuters, AP ამ ეტაპზე ჩართული არ არის.
+- Netgazeti Cloudflare-ის გამო `curl_cffi`-ით იტვირთება. HTML-only BM.ge, Reuters და AP P2 ეტაპამდე გადადებულია.
 
 ## პერიოდული განახლება და შენახვა
 
