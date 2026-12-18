@@ -954,3 +954,9 @@ body::before {
 @media (prefers-reduced-motion: reduce) {
   .card, .media img { transition: none !important; }
 }
+
+@media (max-width: 640px) {
+  /* Keep diagnostics from pushing the actual feed below the fold. */
+  .statusbar > .item:not(:first-child),
+  .statusbar > .warn:not(:first-child) { display: none; }
+}
