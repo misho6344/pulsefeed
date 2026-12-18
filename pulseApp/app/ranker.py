@@ -183,7 +183,7 @@ class Ranker:
         self._track_latency(Boards(hot=hot), now)
         self.metrics.gauge("board_size_hot", len(hot))
         self.metrics.gauge("board_size_day", len(latest))
-        return Boards(hot=hot, day=legacy.day, latest=latest, provisional=legacy.provisional)
+        return Boards(hot=hot, day=latest, latest=latest, provisional=legacy.provisional)
 
     # ------------------------------------------------------------------
     def _advance_states(self, now: int) -> None:
