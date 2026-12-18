@@ -195,7 +195,7 @@ class DB:
             cols = {r[1] for r in self.conn.execute("PRAGMA table_info(items)")}
             additions = {"genre": "TEXT", "hls_url": "TEXT", "canonical_url": "TEXT",
                          "source_id": "INTEGER", "lang_detected": "TEXT", "fetched_at": "INTEGER",
-                         "cluster_id": "INTEGER"}
+                         "cluster_id": "INTEGER", "simhash": "INTEGER"}
             for name, declaration in additions.items():
                 if name not in cols:
                     self.conn.execute(f"ALTER TABLE items ADD COLUMN {name} {declaration}")
