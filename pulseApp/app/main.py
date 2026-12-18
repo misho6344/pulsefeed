@@ -321,7 +321,7 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
                             "ids": [e["id"] for e in lst], "new": new,
                             "stats": {str(e["id"]): {"stats": e["stats"], "rate": e["rate"]} for e in lst},
                             "provisional": any(e["provisional"] for e in lst),
-                            "facets": hub.facets(board, plat, itype, lang_filter, genre_filter), "total": len(hub.filtered(board, plat, itype, lang, genre)),
+                            "facets": hub.facets(board, plat, itype, lang_filter, genre_filter), "total": len(hub.filtered(board, plat, itype, lang_filter, genre_filter)),
                         }
                         yield f"id: {last_gen}\nevent: rank\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
                     try:
