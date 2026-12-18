@@ -162,7 +162,7 @@ def test_source_registry_loads_outside_social_seed_sources(tmp_path):
     try:
         # Legacy source seeding remains limited to the existing social collectors.
         assert svc.db.one("SELECT COUNT(*) c FROM sources WHERE active=1")["c"] == 2
-        svc.seed_rss_sources()
+        svc.load_source_registry()
         assert svc.db.one("SELECT COUNT(*) c FROM sources WHERE platform='rss' AND active=1")["c"] == 13
         langs = {row["lang"] for row in svc.db.query(
             "SELECT DISTINCT lang FROM sources WHERE platform='rss' AND active=1"
