@@ -18,48 +18,28 @@ log = logging.getLogger("pulsefeed.youtube")
 
 API = "https://www.googleapis.com/youtube/v3/videos"
 SEARCH_API = "https://www.googleapis.com/youtube/v3/search"
-GEORGIA_SEARCH_QUERIES = (
-    # ზოგადი ძიებები — ფართო ქართული კონტენტის აღმოჩენა.
-    "ქართული",
-    "საქართველო",
-    "თბილისი",
-    "ბათუმი",
-    # ახალი ამბები და საზოგადოება.
-    "ქართული ახალი ამბები",
-    "საქართველოს ამბები",
-    "ქართული პოლიტიკა",
-    "ქართული ეკონომიკა",
-    # სპორტი.
-    "ქართული სპორტი",
-    "ქართული ფეხბურთი",
-    "ქართული კალათბურთი",
-    # მუსიკა, სცენა და კულტურა.
-    "ქართული მუსიკა",
-    "ქართული კონცერტი",
-    "ქართული ცეკვა",
-    "ქართული კულტურა",
-    "ქართული ხელოვნება",
-    # კინო, იუმორი და გართობა.
-    "ქართული ფილმი",
-    "ქართული სერიალი",
-    "ქართული კომედია",
-    "ქართული იუმორი",
-    "ქართული თამაშები",
-    # საუბარი, სწავლა და ცოდნა.
-    "ქართული პოდკასტი",
-    "ქართული ინტერვიუ",
-    "ქართული ისტორია",
-    "ქართული ტექნოლოგიები",
-    "ქართული განათლება",
-    # ყოველდღიური ცხოვრება და რეგიონები.
-    "ქართული ტურიზმი",
-    "ქართული რეცეპტები",
-    "ქართული ზღაპრები",
-    "ქართული საბავშვო",
-    "ქართული რეგიონები",
-    "ქართველი ბლოგერი",
-    "ქართველი იუთუბერი",
+# ყოველ ძიებას ერთი ჟანრი აქვს: დღეში 12 ძიება = თითო ჟანრზე ერთი ძიება დღეში, ფანჯარა 24 სთ.
+GEORGIA_GENRES = (
+    "news", "sports", "music", "gaming", "entertainment", "comedy",
+    "tech", "science", "business", "education", "lifestyle", "animals",
 )
+GEORGIA_GENRE_QUERIES = {
+    "news": ("ქართული", "ქართული ახალი ამბები", "საქართველოს ამბები", "ქართული პოლიტიკა", "თბილისი", "ბათუმი"),
+    "sports": ("ქართული სპორტი", "ქართული ფეხბურთი", "ქართული კალათბურთი"),
+    "music": ("ქართული მუსიკა", "ქართული კონცერტი", "ქართული სიმღერა"),
+    "gaming": ("ქართული თამაშები", "ქართული გეიმინგი"),
+    "entertainment": ("ქართული ფილმი", "ქართული სერიალი", "ქართული კინო", "ქართული პოდკასტი"),
+    "comedy": ("ქართული კომედია", "ქართული იუმორი", "ქართული სკეტჩი"),
+    "tech": ("ქართული ტექნოლოგიები", "ქართული პროგრამირება", "ხელოვნური ინტელექტი ქართულად"),
+    "science": ("ქართული მეცნიერება", "ქართული კვლევა", "ქართული ბიოლოგია", "ქართული კოსმოსი"),
+    "business": ("ქართული ბიზნესი", "ქართული ეკონომიკა", "ქართული ინვესტიციები", "ქართული ფინანსები"),
+    "education": ("ქართული განათლება", "ქართული ისტორია", "ქართული სწავლება"),
+    "lifestyle": ("ქართული ტურიზმი", "ქართული რეცეპტები", "ქართული ვლოგი", "ქართული ფიტნესი"),
+    "animals": ("ქართული ცხოველები", "ქართული ძაღლები", "ქართული კატები"),
+}
+GEORGIA_SEARCH_QUERIES = tuple(q for g in GEORGIA_GENRES for q in GEORGIA_GENRE_QUERIES[g])
+# კატეგორია, რომელიც ზოგადია — ამ შემთხვევაში ძიების ჟანრი იმარჯვებს.
+GENERIC_CATEGORY_GENRES = {"other", "entertainment", "lifestyle"}
 SEARCH_COST = 100            # search.list-ის ერთეული (იგივე დღიური ბიუჯეტიდან)
 SEARCH_DAILY_LIMIT = 12      # 12 × 100 = 1200 ერთეული დღეში; დანარჩენი განახლებას და ჩარტებს რჩება
 RATE_KEY = "youtube"
@@ -255,8 +235,11 @@ class YouTubeCollector(BaseCollector):
         if not self.quota.spend_search():
             self.status.note = "ქართული ძიების დღიური ლიმიტი ამოწურულია"
             return 0
-        query = GEORGIA_SEARCH_QUERIES[self._georgia_query_index % len(GEORGIA_SEARCH_QUERIES)]
+        idx = self._georgia_query_index
         self._georgia_query_index += 1
+        genre = GEORGIA_GENRES[idx % len(GEORGIA_GENRES)]
+        variants = GEORGIA_GENRE_QUERIES[genre]
+        query = variants[(idx // len(GEORGIA_GENRES)) % len(variants)]
         params = {
             "part": "snippet", "type": "video", "q": query,
             "regionCode": "GE", "relevanceLanguage": "ka", "order": "viewCount",
@@ -289,11 +272,13 @@ class YouTubeCollector(BaseCollector):
             for item in georgian:
                 item.lang = "ka"
                 item.venue = "საქართველო · YouTube პოპულარული"
+                if item.genre in GENERIC_CATEGORY_GENRES:
+                    item.genre = genre
             await self._ingest(georgian)
             self.mark(True)
             log.info(
-                "youtube: Georgia search q=%r window_h=%d returned=%d kept_georgian=%d dropped=%d",
-                query, self.svc.cfg.yt_georgia_window_h, len(hydrated), len(georgian), len(hydrated) - len(georgian),
+                "youtube: Georgia search genre=%s q=%r window_h=%d returned=%d kept_georgian=%d dropped=%d",
+                genre, query, self.svc.cfg.yt_georgia_window_h, len(hydrated), len(georgian), len(hydrated) - len(georgian),
             )
             return len(georgian)
         except FetchError as exc:

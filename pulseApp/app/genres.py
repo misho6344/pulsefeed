@@ -29,6 +29,7 @@ _SUBS = {
     "education": "todayilearned explainlikeimfive askhistorians history lifeprotips youshouldknow",
     "lifestyle": "food cooking diy mildlyinteresting pics earthporn itookapicture fitness travel fashion",
     "animals": "aww cats dogs animalsbeingbros rarepuppers natureisfuckinglit",
+    "business": "business wallstreetbets economics personalfinance investing stocks entrepreneur smallbusiness",
 }
 SUBREDDIT_GENRES = {sub: g for g, subs in _SUBS.items() for sub in subs.split()}
 
