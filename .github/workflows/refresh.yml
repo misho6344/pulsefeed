@@ -1,0 +1,29 @@
+name: scheduled-refresh
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: pulsefeed-scheduled-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Trigger background refresh
+        env:
+          PULSEFEED_URL: ${{ secrets.PULSEFEED_URL }}
+          PULSEFEED_REFRESH_SECRET: ${{ secrets.PULSEFEED_REFRESH_SECRET }}
+        run: |
+          if [ -z "$PULSEFEED_URL" ] || [ -z "$PULSEFEED_REFRESH_SECRET" ]; then
+            echo "::notice::Configure PULSEFEED_URL and PULSEFEED_REFRESH_SECRET repository secrets."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error --max-time 25 \
+            --request POST "${PULSEFEED_URL%/}/internal/refresh" \
+            --header "X-PulseFeed-Secret: $PULSEFEED_REFRESH_SECRET" \
+            --header "Accept: application/json"
