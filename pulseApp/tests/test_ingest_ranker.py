@@ -113,6 +113,34 @@ def test_platform_and_language_filters_select_the_matching_cluster_member(stack)
 
 
 
+
+def test_language_filter_projects_georgian_cluster_member_not_english_primary():
+    from app.hub import Hub
+
+    cluster = {
+        "id": 10, "platform": "youtube", "type": "video",
+        "title": "English original", "lang": "en",
+        "url": "https://youtube.com/watch?v=abc123XYZ_-",
+        "sources": [{"name": "Georgian source", "lang": "ka"}],
+        "also": [{
+            "id": 11, "platform": "reddit", "type": "post",
+            "title": "ქართული პოსტი", "lang": "ka",
+            "url": "https://reddit.com/r/sakartvelo/comments/abc123/",
+        }],
+    }
+    hub = Hub()
+    hub.publish([cluster], [cluster], False, [cluster])
+
+    georgian = hub.filtered("day", {"youtube", "reddit"}, None, "ka")
+    georgian_reddit = hub.filtered("day", {"reddit"}, None, "ka")
+    georgian_youtube = hub.filtered("day", {"youtube"}, None, "ka")
+
+    assert len(georgian) == 1 and georgian[0]["id"] == 11
+    assert len(georgian_reddit) == 1 and georgian_reddit[0]["platform"] == "reddit"
+    assert georgian_youtube == []
+
+
+
 def test_youtube_cards_are_ordered_by_views_in_hot_and_day_but_latest_stays_chronological():
     from app.hub import Hub
 
