@@ -40,6 +40,7 @@ class BaseCollector:
         svc.status[self.platform] = self.status
         self._ok = 0
         self._err = 0
+        self._cycle_lock = asyncio.Lock()
 
     # --- წყობის წერტილები ------------------------------------------
     async def cycle(self) -> int:
@@ -72,7 +73,8 @@ class BaseCollector:
                 continue
             self._ok = self._err = 0
             try:
-                await self.cycle()
+                async with self._cycle_lock:
+                    await self.cycle()
                 if self._ok == 0 and self._err > 0:
                     raise CycleFailed(self.status.last_error or "all requests failed")
             except asyncio.CancelledError:
