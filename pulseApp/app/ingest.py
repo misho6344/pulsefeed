@@ -115,12 +115,19 @@ class Ingestor:
                 "WHERE canonical_url=? OR (canonical_url IS NULL AND url=?) ORDER BY id LIMIT 1",
                 (canonical, canonical),
             ).fetchone()
-            # A different RSS publisher is a second source, not an update to the first publisher's item.
-            if canonical_match and it.source_id and canonical_match["source_id"] != it.source_id:
+            same_canonical_source = False
+            if canonical_match:
+                same_canonical_source = (
+                    canonical_match["source_id"] == it.source_id
+                    if it.source_id is not None
+                    else canonical_match["source_id"] is None and canonical_match["platform"] == it.platform
+                )
+            # Same-source URL matches update an item; cross-source matches become one story cluster.
+            if canonical_match and not same_canonical_source:
                 row = None
             else:
                 row = canonical_match
-            if it.source_id and canonical_match is None:
+            if canonical_match is None:
                 cluster_match = conn.execute(
                     "SELECT id FROM clusters WHERE canonical_url=? AND updated_at>=? ORDER BY updated_at DESC LIMIT 1",
                     (canonical, now - 30 * 86400),
@@ -171,23 +178,32 @@ class Ingestor:
             match_id = self.index.find(h) if h is not None else None
             dup_of = None
             cluster_id = None
-            if it.source_id and canonical_match:
+            cluster_required = bool(it.source_id)
+            if canonical_match and not same_canonical_source:
                 cluster_id = self._ensure_cluster(conn, canonical_match["id"], now)
-            elif it.source_id and cluster_match:
+                cluster_required = True
+            elif cluster_match:
                 cluster_id = int(cluster_match["id"])
+                cluster_required = True
             elif match_id is not None:
                 matched = conn.execute(
-                    "SELECT id, source_id, lang_detected, lang, cluster_id FROM items WHERE id=?", (match_id,)
+                    "SELECT id, source_id, platform, lang_detected, lang, cluster_id FROM items WHERE id=?", (match_id,)
                 ).fetchone()
-                if not it.source_id:
-                    # Preserve legacy social deduplication semantics until the cluster migration is complete.
+                same_source = bool(
+                    matched and (
+                        matched["source_id"] == it.source_id
+                        if it.source_id is not None
+                        else matched["source_id"] is None and matched["platform"] == it.platform
+                    )
+                )
+                same_language = bool(matched and (matched["lang_detected"] or matched["lang"]) == lang)
+                if same_source:
                     dup_of = match_id
-                elif matched and matched["source_id"] == it.source_id:
-                    dup_of = match_id
-                elif (matched and matched["source_id"] is not None
-                      and (matched["lang_detected"] or matched["lang"]) == lang):
+                    cluster_id = matched["cluster_id"]
+                elif matched and same_language:
                     cluster_id = self._ensure_cluster(conn, match_id, now)
-            if it.source_id and cluster_id is None and dup_of is None:
+                    cluster_required = True
+            if cluster_required and cluster_id is None and dup_of is None:
                 cur_cluster = conn.execute(
                     "INSERT INTO clusters(created_at,updated_at,title,summary,canonical_url,lang,genre,image_url,last_seen_at) "
                     "VALUES(?,?,?,?,?,?,?,?,?)",
