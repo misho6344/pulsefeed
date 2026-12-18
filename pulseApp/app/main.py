@@ -82,8 +82,12 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
                     app.state.probe = await run_probe()
                 probe_task = asyncio.create_task(_probe())
         yield
-        if probe_task:
-            probe_task.cancel()
+        pending = [task for task in (probe_task, app.state.refresh_task, app.state.embedding_task)
+                   if task is not None and not task.done()]
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
         if start_background:
             await svc.stop()
 
