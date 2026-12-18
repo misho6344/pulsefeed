@@ -46,25 +46,28 @@ class Services:
         for ext in cfg.reddit_sources:
             wanted.add(("reddit", ext))
             self.db.execute(
-                "INSERT INTO sources (platform, external_id, kind, poll_interval_s) VALUES ('reddit', ?, 'subreddit', ?) "
-                "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, active=1",
-                (ext, cfg.reddit_poll_s),
+                "INSERT INTO sources (platform, external_id, kind, poll_interval_s, interval_s) VALUES ('reddit', ?, 'subreddit', ?, ?) "
+                "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
+                "interval_s=excluded.interval_s, active=1",
+                (ext, cfg.reddit_poll_s, cfg.reddit_poll_s),
             )
         for region in cfg.yt_regions:
             wanted.add(("youtube", region))
             self.db.execute(
-                "INSERT INTO sources (platform, external_id, kind, poll_interval_s) VALUES ('youtube', ?, 'region', ?) "
-                "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, active=1",
-                (region, cfg.yt_discover_s),
+                "INSERT INTO sources (platform, external_id, kind, poll_interval_s, interval_s) VALUES ('youtube', ?, 'region', ?, ?) "
+                "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
+                "interval_s=excluded.interval_s, active=1",
+                (region, cfg.yt_discover_s, cfg.yt_discover_s),
             )
         for platform, accounts in (('instagram', cfg.instagram_accounts), ('x', cfg.x_accounts)):
             poll = cfg.instagram_poll_s if platform == 'instagram' else cfg.x_poll_s
             for user in accounts:
                 wanted.add((platform, user))
                 self.db.execute(
-                    "INSERT INTO sources (platform, external_id, kind, poll_interval_s) VALUES (?, ?, 'account', ?) "
-                    "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, active=1",
-                    (platform, user, poll),
+                    "INSERT INTO sources (platform, external_id, kind, poll_interval_s, interval_s) VALUES (?, ?, 'account', ?, ?) "
+                    "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
+                    "interval_s=excluded.interval_s, active=1",
+                    (platform, user, poll, poll),
                 )
         for r in self.db.query("SELECT id, platform, external_id FROM sources WHERE active=1 AND platform!='rss'"):
             if (r["platform"], r["external_id"]) not in wanted:
@@ -81,12 +84,12 @@ class Services:
             if enabled:
                 enabled_slugs.add(slug)
             self.db.execute(
-                "INSERT INTO sources (platform, external_id, kind, poll_interval_s, slug, name, feed_url, lang, "
-                "reliability, rights, enabled, active) VALUES ('rss', ?, 'feed', ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "INSERT INTO sources (platform, external_id, kind, poll_interval_s, interval_s, slug, name, feed_url, lang, "
+                "reliability, rights, enabled, active) VALUES ('rss', ?, 'feed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
                 "slug=excluded.slug, name=excluded.name, feed_url=excluded.feed_url, lang=excluded.lang, "
                 "reliability=excluded.reliability, rights=excluded.rights, enabled=excluded.enabled, active=excluded.active",
-                (slug, interval, slug, source["name"], source["feed_url"], source["lang"],
+                (slug, interval, interval, slug, source["name"], source["feed_url"], source["lang"],
                  float(source.get("reliability", 0.7)), source.get("rights", "excerpt"), enabled, enabled),
             )
         for row in self.db.query("SELECT id, external_id FROM sources WHERE platform='rss' AND active=1"):
