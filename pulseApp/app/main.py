@@ -157,8 +157,8 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
 
     @app.post("/internal/refresh")
     async def internal_refresh(request: Request):
-        if not cfg.refresh_secret:
-            raise HTTPException(503, "scheduled refresh is not configured")
+        if len(cfg.refresh_secret) < 32:
+            raise HTTPException(503, "scheduled refresh secret must be at least 32 characters")
         supplied = request.headers.get("x-pulsefeed-secret", "")
         if not hmac.compare_digest(supplied, cfg.refresh_secret):
             raise HTTPException(401, "unauthorized")
