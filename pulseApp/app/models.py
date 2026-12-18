@@ -75,6 +75,16 @@ def guess_lang(text: str | None) -> str | None:
     return lang if n >= 3 else None
 
 
+def guess_content_lang(title: str | None, body: str | None = None) -> str | None:
+    """Detect language from title/body separately so long English text cannot hide Georgian."""
+    title_lang = guess_lang(title)
+    body_lang = guess_lang(body)
+    # Georgian in either meaningful content field is enough to classify a mixed-language post.
+    if title_lang == "ka" or body_lang == "ka":
+        return "ka"
+    return title_lang or body_lang or guess_lang(f"{title or ''} {body or ''}")
+
+
 _TRACKING_PARAMS = {"fbclid", "gclid", "mc_cid", "mc_eid", "ref", "source"}
 
 
