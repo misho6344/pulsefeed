@@ -121,7 +121,6 @@ CREATE TABLE IF NOT EXISTS fetch_log (
 );
 
 CREATE INDEX IF NOT EXISTS ix_fetch_log_source_time ON fetch_log(source_id, started_at);
-CREATE INDEX IF NOT EXISTS ix_items_source_ext ON items(source_id, external_id) WHERE source_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS quota_usage (
   service TEXT NOT NULL,
