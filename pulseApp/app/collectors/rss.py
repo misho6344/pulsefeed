@@ -15,6 +15,7 @@ from urllib.parse import urljoin
 
 import httpx
 
+from ..genres import genre_for_rss
 from ..models import RawItem, canonicalize_url, guess_lang, safe_url
 from .base import BaseCollector
 
@@ -157,7 +158,7 @@ def parse_feed(xml: str, source: dict, now: int | None = None) -> list[RawItem]:
             lang=effective_lang,
             source_id=source_id,
             source_lang=source_lang,
-            genre="news",
+            genre=genre_for_rss(title, body),
             thumb_url=thumb,
         ))
     return sorted(out, key=lambda item: item.published_at, reverse=True)
