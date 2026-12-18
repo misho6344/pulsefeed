@@ -151,10 +151,15 @@ def test_nsfw_and_duplicates_excluded(stack, cfg):
     db, rk = stack["db"], stack["ranker"]
     ok = add_item(db, "reddit", "ok", published=NOW - 3600, author="a")
     nsfw = add_item(db, "reddit", "nsfw", published=NOW - 3600, author="b", nsfw=1)
-    dup = add_item(db, "youtube", "dup", published=NOW - 3600, author="c", dup_of=ok)
+    dup = add_item(db, "youtube", "dup", published=NOW - 3600, author="c")
+    cluster = db.execute(
+        "INSERT INTO clusters(created_at,updated_at,title,summary) VALUES(?,?,?,?)",
+        (NOW, NOW, "Shared story", "Shared summary"),
+    ).lastrowid
+    db.execute("UPDATE items SET cluster_id=? WHERE id IN (?,?)", (cluster, ok, dup))
     for i in (ok, nsfw, dup):
         grow(db, i, NOW - 1800, 4, 600, d_likes=50)
-    hot = rk.run_once(now=NOW).hot
+    hot = rk.run_multilingual_once(now=NOW).hot
     assert [e["id"] for e in hot] == [ok]
     assert hot[0]["also"] == [{"platform": "youtube", "url": "https://example.com/youtube/dup"}]
 
