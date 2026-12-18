@@ -272,14 +272,19 @@
   function renderRedditDetail(detail) {
     var content = $("post-dialog-content");
     content.textContent = "";
-    if (detail.thumb_url && detail.type === "photo") {
+    if (detail.thumb_url) {
       var image = el("img", "post-detail-image");
-      image.loading = "lazy"; image.decoding = "async"; image.alt = detail.title || "Reddit image";
+      image.loading = "lazy"; image.decoding = "async";
+      image.alt = detail.title || "Reddit post";
+      image.referrerPolicy = "no-referrer";
       image.src = detail.thumb_url;
       content.appendChild(image);
     }
-    var text = el("p", "post-detail-text", detail.body || T.noArchivedText);
-    content.appendChild(text);
+    var meta = el("p", "post-detail-meta");
+    meta.textContent = [detail.venue || "Reddit", detail.author || "",
+      detail.published_at ? ago(detail.published_at) : ""].filter(Boolean).join(" · ");
+    content.appendChild(meta);
+    content.appendChild(el("p", "post-detail-text", detail.body || detail.title || T.noArchivedText));
     if (detail.type === "video" && (detail.embed_url || detail.hls_url)) {
       var play = el("button", "ghost post-detail-play", T.play);
       play.type = "button";
@@ -297,9 +302,7 @@
       } else if (detail.embed_url && detail.embed_url.indexOf("https://www.redditmedia.com/") === 0) {
         play.addEventListener("click", function () {
           var frame = el("iframe", "post-detail-video");
-          frame.loading = "lazy";
-          stopActiveMedia();
-          frame.src = detail.embed_url;
+          frame.loading = "lazy"; stopActiveMedia(); frame.src = detail.embed_url;
           frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
           frame.referrerPolicy = "strict-origin-when-cross-origin";
           frame.title = detail.title || "Reddit video";
@@ -307,17 +310,11 @@
           activeMediaStop = function () { frame.src = "about:blank"; frame.remove(); };
         }, { once: true });
       } else {
-        play.disabled = true;
-        play.textContent = T.videoUnavailable;
+        play.disabled = true; play.textContent = T.videoUnavailable;
       }
       content.appendChild(play);
     }
-    var source = safeHref(detail.url);
-    if (source) {
-      var link = el("a", "post-detail-source", T.openReddit);
-      link.href = source; link.target = "_blank"; link.rel = "noopener noreferrer";
-      content.appendChild(link);
-    }
+    // Reddit პოსტი და მისი ტექსტი PulseFeed-ში რჩება; გარე გადასასვლელი ბმული არ არის.
   }
 
   function renderXDetail(detail) {
@@ -412,6 +409,62 @@
       });
   }
 
+  function renderGenericDetail(detail) {
+    var content = $("post-dialog-content");
+    content.textContent = "";
+    if (detail.thumb_url) {
+      var image = el("img", "post-detail-image");
+      image.loading = "lazy"; image.decoding = "async";
+      image.alt = detail.title || "Post image";
+      image.referrerPolicy = "no-referrer";
+      image.src = detail.thumb_url;
+      content.appendChild(image);
+    }
+    var meta = el("p", "post-detail-meta");
+    meta.textContent = [PLATFORM_NAME[detail.platform] || detail.platform, detail.author || "",
+      detail.published_at ? ago(detail.published_at) : ""].filter(Boolean).join(" · ");
+    content.appendChild(meta);
+    content.appendChild(el("p", "post-detail-text", detail.body || detail.title || T.noArchivedText));
+    var embed = detail.embed_url;
+    if (detail.platform === "youtube" && typeof embed === "string" &&
+        /^https:\/\/www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]{11}$/.test(embed)) {
+      var play = el("button", "ghost post-detail-play", T.play);
+      play.type = "button";
+      play.addEventListener("click", function () {
+        stopActiveMedia();
+        var player = createYouTubePlayer(embed, detail.title, "post-detail-video");
+        play.replaceWith(player.element);
+        activeMediaStop = function () { player.frame.src = "about:blank"; player.element.remove(); };
+      }, { once: true });
+      content.appendChild(play);
+    }
+  }
+
+  function openGenericPost(item) {
+    var title = item.title || PLATFORM_NAME[item.platform] || "Post";
+    $("post-dialog-title").textContent = title;
+    $("post-dialog-content").textContent = T.loadingPost;
+    if (!postDialog.open) postDialog.showModal();
+    if (detailCache.has(item.id)) {
+      renderGenericDetail(detailCache.get(item.id));
+      return;
+    }
+    fetch("/api/v1/item/" + encodeURIComponent(item.id), { cache: "force-cache" })
+      .then(function (response) {
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        return response.json();
+      })
+      .then(function (detail) {
+        detailCache.set(item.id, detail);
+        if (postDialog.open && $("post-dialog-title").textContent === title) renderGenericDetail(detail);
+      })
+      .catch(function () {
+        if (postDialog.open && $("post-dialog-title").textContent === title) {
+          $("post-dialog-content").textContent = T.error;
+        }
+      });
+  }
+
   function openRedditPost(item) {
     $("post-dialog-title").textContent = item.title || "Reddit";
     $("post-dialog-content").textContent = T.loadingPost;
@@ -495,8 +548,7 @@
     if (it.venue) meta.appendChild(el("span", null, it.venue));
     if (it.author) {
       var ah = safeHref(it.author_url);
-      if (ah && it.platform !== "x" && it.platform !== "rss") { var a = el("a", null, it.author); a.href = ah; a.target = "_blank"; a.rel = "noopener noreferrer"; meta.appendChild(a); }
-      else meta.appendChild(el("span", null, it.author));
+      meta.appendChild(el("span", null, it.author));
     }
     var age = el("span", "age", ago(it.published_at));
     age.dataset.ts = it.published_at;
@@ -517,17 +569,19 @@
           if (it.platform === "rss") openArticle(it); else openXPost(it);
         });
       } else {
-        l.href = href; l.target = "_blank"; l.rel = "noopener noreferrer";
-        if (it.platform === "reddit") l.addEventListener("click", function (ev) { ev.preventDefault(); openRedditPost(it); });
+        l.href = "#";
+        l.addEventListener("click", function (ev) {
+          ev.preventDefault();
+          if (it.platform === "reddit") openRedditPost(it);
+          else openGenericPost(it);
+        });
       }
       h.appendChild(l);
     }
     else h.textContent = it.title || "";
     body.appendChild(h);
 
-    if (it.platform === "reddit") {
-      // Show the archived post text directly on the card, like a content preview.
-      // Keep the full body lazy-loaded in the detail dialog to keep the feed light.
+    if (it.platform === "reddit" || it.platform === "instagram" || it.platform === "youtube") {
       if (it.body) {
         var preview = el("p", "post-preview");
         var cleanPreview = String(it.body).replace(/\s+/g, " ").trim();
@@ -536,7 +590,9 @@
       }
       var detailButton = el("button", "ghost post-open", T.viewPost);
       detailButton.type = "button";
-      detailButton.addEventListener("click", function () { openRedditPost(it); });
+      detailButton.addEventListener("click", function () {
+        if (it.platform === "reddit") openRedditPost(it); else openGenericPost(it);
+      });
       body.appendChild(detailButton);
     }
     if (it.platform === "rss" || it.platform === "x") {
