@@ -138,5 +138,15 @@
     "interval_s": 900,
     "rights": "excerpt",
     "enabled": true
+  },
+  {
+    "slug": "netgazeti-ka",
+    "name": "Netgazeti",
+    "feed_url": "https://netgazeti.ge/feed/",
+    "lang": "ka",
+    "reliability": 0.85,
+    "interval_s": 900,
+    "rights": "excerpt",
+    "enabled": true
   }
 ]
