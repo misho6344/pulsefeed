@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS items (
   published_at INTEGER NOT NULL,
   first_seen_at INTEGER NOT NULL,
   content_hash INTEGER,
+  simhash INTEGER,
   dup_of INTEGER,
   is_nsfw INTEGER NOT NULL DEFAULT 0,
   UNIQUE (platform, external_id)
@@ -249,6 +250,7 @@ class DB:
                       published_at INTEGER NOT NULL,
                       first_seen_at INTEGER NOT NULL,
                       content_hash INTEGER,
+                      simhash INTEGER,
                       dup_of INTEGER,
                       is_nsfw INTEGER NOT NULL DEFAULT 0,
                       UNIQUE (platform, external_id)
