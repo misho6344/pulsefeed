@@ -1,0 +1,132 @@
+[
+  {
+    "slug": "civilge-ka",
+    "name": "Civil.ge — ქართული",
+    "feed_url": "https://civil.ge/ka/feed",
+    "lang": "ka",
+    "reliability": 0.95,
+    "interval_s": 900,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "publika-ka",
+    "name": "Publika",
+    "feed_url": "https://publika.ge/feed/",
+    "lang": "ka",
+    "reliability": 0.85,
+    "interval_s": 900,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "radiotavisupleba-ka",
+    "name": "რადიო თავისუფლება",
+    "feed_url": "https://www.radiotavisupleba.ge/api/zivpol-vomx-tpemqyi",
+    "lang": "ka",
+    "reliability": 0.9,
+    "interval_s": 900,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "ocmedia-ka",
+    "name": "OC Media",
+    "feed_url": "https://oc-media.org/feed/",
+    "lang": "ka",
+    "reliability": 0.85,
+    "interval_s": 900,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "meduza-ru",
+    "name": "Meduza",
+    "feed_url": "https://meduza.io/rss/all",
+    "lang": "ru",
+    "reliability": 0.9,
+    "interval_s": 900,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "bbc-russian",
+    "name": "BBC Russian",
+    "feed_url": "https://feeds.bbci.co.uk/russian/rss.xml",
+    "lang": "ru",
+    "reliability": 0.95,
+    "interval_s": 900,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "currenttime-ru",
+    "name": "Настоящее Время",
+    "feed_url": "https://www.currenttime.tv/api/zgbip_l-vomx-tpe-v_py",
+    "lang": "ru",
+    "reliability": 0.9,
+    "interval_s": 900,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "dw-ru",
+    "name": "DW — Русский",
+    "feed_url": "https://rss.dw.com/xml/rss-ru-all",
+    "lang": "ru",
+    "reliability": 0.9,
+    "interval_s": 900,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "bbc-en",
+    "name": "BBC News",
+    "feed_url": "https://feeds.bbci.co.uk/news/rss.xml",
+    "lang": "en",
+    "reliability": 0.95,
+    "interval_s": 900,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "guardian-world",
+    "name": "The Guardian — World",
+    "feed_url": "https://www.theguardian.com/world/rss",
+    "lang": "en",
+    "reliability": 0.9,
+    "interval_s": 900,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "aljazeera-en",
+    "name": "Al Jazeera",
+    "feed_url": "https://www.aljazeera.com/xml/rss/all.xml",
+    "lang": "en",
+    "reliability": 0.85,
+    "interval_s": 900,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "npr-news",
+    "name": "NPR",
+    "feed_url": "https://feeds.npr.org/1001/rss.xml",
+    "lang": "en",
+    "reliability": 0.9,
+    "interval_s": 900,
+    "rights": "excerpt",
+    "enabled": true
+  },
+  {
+    "slug": "civilge-en",
+    "name": "Civil.ge — English",
+    "feed_url": "https://civil.ge/feed",
+    "lang": "en",
+    "reliability": 0.95,
+    "interval_s": 900,
+    "rights": "excerpt",
+    "enabled": true
+  }
+]
