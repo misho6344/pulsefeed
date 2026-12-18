@@ -42,6 +42,25 @@ def test_youtube_georgian_title_is_not_overridden_by_english_description(stack):
     assert row["lang"] == "ka"
 
 
+
+def test_reddit_georgian_title_is_not_overridden_by_long_english_body(stack):
+    ing, db = stack["ingestor"], stack["db"]
+    item = raw(
+        "mixed-reddit-georgian",
+        "reddit",
+        title="ქართული ამბები თბილისში",
+        body=("This is a long English description with many words. " * 25),
+        lang="en",
+    )
+    ing.ingest([item], now=NOW)
+    row = db.one(
+        "SELECT lang, lang_detected FROM items WHERE external_id='mixed-reddit-georgian'"
+    )
+    assert row["lang_detected"] == "ka"
+    assert row["lang"] == "ka"
+
+
+
 def test_youtube_audio_language_is_used_when_title_is_latin(stack):
     ing, db = stack["ingestor"], stack["db"]
     item = raw(
