@@ -67,10 +67,10 @@ class Hub:
         if skip != "type" and itype and member.get("type") != itype:
             return False
         if skip != "lang" and lang:
-            languages = {member.get("lang") or "none"}
-            if member.get("_primary"):
-                languages.update(source.get("lang") or "none" for source in entry.get("sources", []))
-            if lang not in languages:
+            # A clustered story can contain members in different languages.
+            # Match the selected member itself; never inherit a sibling source's language.
+            member_lang = (member.get("lang") or "none").split("-", 1)[0].lower()
+            if lang != member_lang:
                 return False
         if skip != "genre" and genre and member.get("genre") != genre:
             return False
