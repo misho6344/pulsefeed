@@ -3,6 +3,10 @@
 (function () {
   var I18N = {
     ka: {
+      sidebarEyebrow: "შენი არჩევანი", sidebarTitle: "მოარგე ფიდი", sidebarHint: "აირჩიე წყაროები და თემები, რომლებიც გაინტერესებს.",
+      platformsTitle: "პლატფორმები", multiSelect: "რამდენიმე არჩევა შეიძლება", filtersTitle: "დამატებითი ფილტრები",
+      filterType: "კონტენტის ტიპი", filterGenre: "თემა", filterLang: "ენა", sidebarFootnote: "ფილტრები მყისიერად აახლებს შენს ნაკადს.",
+      feedEyebrow: "შერჩეული კონტენტი", feedTitle: "შენი კონტენტის ნაკადი", feedSubtitle: "საინტერესო ამბები სხვადასხვა პლატფორმიდან — ერთ სივრცეში.",
       allGenres: "ყველა ჟანრი", noLang: "ენის გარეშე", g_news: "ახალი ამბები", g_sports: "სპორტი", g_music: "მუსიკა", g_gaming: "გეიმინგი", g_entertainment: "გასართობი", g_comedy: "იუმორი", g_tech: "ტექნოლოგიები", g_science: "მეცნიერება", g_business: "ბიზნესი", g_education: "განათლება", g_lifestyle: "ცხოვრების სტილი", g_animals: "ცხოველები", g_other: "სხვა",
       skip: "გადასვლა კონტენტზე", theme: "თემა", hot: "ტრენდული", day: "დღის ტოპი", pause: "პაუზა", resume: "გაგრძელება",
       allTypes: "ყველა ტიპი", video: "ვიდეო", photo: "ფოტო", post: "პოსტი", text: "ტექსტი", allLangs: "ყველა ენა",
@@ -14,6 +18,10 @@
       play: "ვიდეოს ჩართვა", viewPost: "პოსტის ნახვა", close: "დახურვა", loadingPost: "კონტენტი იტვირთება…", noArchivedText: "ტექსტი არქივში არ არის შენახული.", openReddit: "Reddit-ზე გახსნა", openYoutube: "YouTube-ზე ნახვა", justNow: "ახლა", m: "წთ", h: "სთ", d: "დღე", ago: "წინ", error: "კავშირის შეცდომა", videoUnavailable: "ვიდეო ვერ ჩაიტვირთა",
     },
     en: {
+      sidebarEyebrow: "YOUR PREFERENCES", sidebarTitle: "Shape your feed", sidebarHint: "Choose the sources and topics you want to follow.",
+      platformsTitle: "Platforms", multiSelect: "Choose multiple", filtersTitle: "More filters",
+      filterType: "Content type", filterGenre: "Topic", filterLang: "Language", sidebarFootnote: "Your feed updates as soon as you change a filter.",
+      feedEyebrow: "CURATED FOR YOU", feedTitle: "Your content feed", feedSubtitle: "Interesting stories from different platforms, in one place.",
       allGenres: "All genres", noLang: "No language", g_news: "News", g_sports: "Sports", g_music: "Music", g_gaming: "Gaming", g_entertainment: "Entertainment", g_comedy: "Comedy", g_tech: "Tech", g_science: "Science", g_business: "Business", g_education: "Education", g_lifestyle: "Lifestyle", g_animals: "Animals", g_other: "Other",
       skip: "Skip to content", theme: "Theme", hot: "Trending", day: "Top of the day", pause: "Pause", resume: "Resume",
       allTypes: "All types", video: "Video", photo: "Photo", post: "Post", text: "Text", allLangs: "All languages",
@@ -81,7 +89,7 @@
   };
   function savePrefs() { store("pf_prefs", { version: 2, board: state.board, platforms: state.platforms, type: state.type, lang: state.lang, genre: state.genre }); }
   function theme(t) { document.documentElement.setAttribute("data-theme", t); store("pf_theme", t); }
-  theme(store("pf_theme") || "dark");
+  theme(store("pf_theme") || "light");
 
   function query(extra) {
     var q = new URLSearchParams();
@@ -928,4 +936,18 @@
   syncControls();
   loadFeed().then(connect);
   loadPlatforms();
+})();
+
+
+/* Responsive filter disclosure: expanded on desktop, tucked away on phones. */
+(function () {
+  var disclosure = document.querySelector(".mobile-filter-disclosure");
+  if (!disclosure || !window.matchMedia) return;
+  var mobile = window.matchMedia("(max-width: 640px)");
+  function syncDisclosure(event) {
+    disclosure.open = !event.matches;
+  }
+  syncDisclosure(mobile);
+  if (mobile.addEventListener) mobile.addEventListener("change", syncDisclosure);
+  else if (mobile.addListener) mobile.addListener(syncDisclosure);
 })();
