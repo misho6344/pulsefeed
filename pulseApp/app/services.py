@@ -227,16 +227,17 @@ class Services:
                 self.tasks.append(asyncio.create_task(col.run_forever(), name=f"collector-{col.platform}"))
 
     async def refresh_once(self) -> dict:
-        """Run one isolated cycle per configured collector, outside the HTTP request task."""
+        """Run only RSS cycles on the external schedule; social collectors keep their existing cadence."""
         if self.client is None:
             self.client = httpx.AsyncClient(follow_redirects=True, headers={"Accept-Encoding": "gzip"})
+        rss_collectors = [col for col in self.collectors if col.platform.startswith("rss:")]
         async def run(col):
             lock = getattr(col, "_cycle_lock", None)
             if lock is None:
                 return await col.cycle()
             async with lock:
                 return await col.cycle()
-        results = await asyncio.gather(*(run(col) for col in self.collectors), return_exceptions=True)
+        results = await asyncio.gather(*(run(col) for col in rss_collectors), return_exceptions=True)
         await self.rank_and_publish()
         return {
             "collectors": len(results),
