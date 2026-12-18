@@ -173,7 +173,8 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
         def load():
             row = svc.db.one(
                 "SELECT i.*, sc.velocity, sc.score, sc.z, src.name AS source_name, "
-                "src.lang AS source_lang, COALESCE(src.rights,'full_ok') AS rights "
+                "src.lang AS source_lang, CASE WHEN src.rights IS NOT NULL THEN src.rights "
+                "WHEN i.venue='Civil.ge RSS' OR i.external_id LIKE 'civilge:%' THEN 'excerpt' ELSE 'full_ok' END AS rights "
                 "FROM items i LEFT JOIN scores sc ON sc.item_id=i.id "
                 "LEFT JOIN sources src ON src.id=i.source_id WHERE i.id=?",
                 (item_id,),
@@ -185,9 +186,11 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
                 (item_id,),
             )
             related = svc.db.query(
-                "SELECT DISTINCT COALESCE(src.name, i.venue, i.platform) AS name, "
-                "COALESCE(i.lang_detected,src.lang,i.lang) AS lang, i.url, "
-                "COALESCE(src.rights,'full_ok') AS rights "
+                "SELECT DISTINCT CASE WHEN i.venue='Civil.ge RSS' THEN 'Civil.ge' ELSE COALESCE(src.name,i.venue,i.platform) END AS name, "
+                "COALESCE(i.lang_detected,src.lang,i.lang) AS lang, "
+                "CASE WHEN i.venue='Civil.ge RSS' THEN COALESCE(i.canonical_url,i.url) ELSE i.url END AS url, "
+                "CASE WHEN src.rights IS NOT NULL THEN src.rights "
+                "WHEN i.venue='Civil.ge RSS' OR i.external_id LIKE 'civilge:%' THEN 'excerpt' ELSE 'full_ok' END AS rights "
                 "FROM items i LEFT JOIN sources src ON src.id=i.source_id "
                 "WHERE (i.cluster_id=? AND ? IS NOT NULL) OR i.id=? OR i.dup_of=?",
                 (row["cluster_id"], row["cluster_id"], item_id, item_id),
