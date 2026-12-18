@@ -170,9 +170,9 @@ def test_source_registry_loads_outside_social_seed_sources(tmp_path):
         assert langs == {"ka", "ru", "en"}
         assert svc.db.one(
             "SELECT COUNT(*) c FROM sources WHERE platform='rss' AND active=1 AND rights='excerpt'"
-        )["c"] == 13
+        )["c"] == 14
         svc.seed_sources()
-        assert svc.db.one("SELECT COUNT(*) c FROM sources WHERE platform='rss' AND active=1")["c"] == 13
+        assert svc.db.one("SELECT COUNT(*) c FROM sources WHERE platform='rss' AND active=1")["c"] == 14
     finally:
         svc.db.close()
 
