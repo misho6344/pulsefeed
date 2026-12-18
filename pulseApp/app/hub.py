@@ -20,15 +20,16 @@ class Hub:
     def __init__(self) -> None:
         self.gen = 0
         self.generated_at = 0
-        self.entries: dict[str, list[dict]] = {"hot": [], "day": []}
+        self.entries: dict[str, list[dict]] = {"hot": [], "day": [], "latest": []}
         self.provisional = False
         self._event = asyncio.Event()
         self.sse_count: dict[str, int] = defaultdict(int)
         self._hits: dict[str, deque] = defaultdict(deque)
 
     # --- გამოქვეყნება / ლოდინი --------------------------------------
-    def publish(self, hot: list[dict], day: list[dict], provisional: bool) -> None:
-        self.entries = {"hot": hot, "day": day}
+    def publish(self, hot: list[dict], day: list[dict], provisional: bool,
+                latest: list[dict] | None = None) -> None:
+        self.entries = {"hot": hot, "day": day, "latest": latest if latest is not None else day}
         self.provisional = provisional
         self.gen += 1
         self.generated_at = int(time.time())
