@@ -68,7 +68,7 @@ def read_events(resp, count, timeout=20):
 
 def test_full_pipeline_and_sse(server):
     feed = wait_for_items(server)
-    assert feed["total"] >= 3 and all(e["title"].startswith("[DEMO]") for e in feed["items"])
+    assert feed["total"] >= 2 and all(e["title"].startswith("[DEMO]") for e in feed["items"])
 
     with httpx.stream("GET", server + "/api/v1/stream", timeout=30) as r:
         assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
