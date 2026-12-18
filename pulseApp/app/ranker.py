@@ -66,15 +66,29 @@ class Ranker:
             """,
             (now - 7 * 86400,),
         )
+        def source_key_for(row) -> str:
+            if row["source_id"] is not None:
+                return f"source:{row['source_id']}"
+            if row["platform"] == "x" and (
+                row["venue"] == "Civil.ge RSS" or str(row["external_id"]).startswith("civilge:")
+            ):
+                return "legacy-source:civilge"
+            return f"platform:{row['platform']}"
+
+        def is_legacy_civilge(row) -> bool:
+            return row["platform"] == "x" and (
+                row["venue"] == "Civil.ge RSS" or str(row["external_id"]).startswith("civilge:")
+            )
+
         by_source: dict[str, list[float]] = {}
         for row in rows:
-            source_key = f"source:{row['source_id']}" if row["source_id"] is not None else f"platform:{row['platform']}"
+            source_key = source_key_for(row)
             engagement = float(row["engagement"] or 0)
             if engagement > 0:
                 by_source.setdefault(source_key, []).append(engagement)
         percentiles: dict[int, float] = {}
         for row in rows:
-            source_key = f"source:{row['source_id']}" if row["source_id"] is not None else f"platform:{row['platform']}"
+            source_key = source_key_for(row)
             values = sorted(by_source.get(source_key, []))
             engagement = float(row["engagement"] or 0)
             percentiles[row["id"]] = (
@@ -99,8 +113,9 @@ class Ranker:
             freshness = max(0.0, 1.0 - age_s / (7 * 86400.0))
             reliability = row["source_reliability"]
             if reliability is None:
-                reliability = {"youtube": 0.70, "reddit": 0.60, "x": 0.65,
-                               "instagram": 0.55}.get(row["platform"], 0.70)
+                reliability = 0.95 if is_legacy_civilge(row) else {
+                    "youtube": 0.70, "reddit": 0.60, "x": 0.65, "instagram": 0.55
+                }.get(row["platform"], 0.70)
             genre = row["genre"] or "other"
             topic = 1.0 if genre == "news" else 0.9 if genre in {"tech", "science", "education"} else 0.75
             score = decay * (
@@ -116,10 +131,12 @@ class Ranker:
             representative, max_score = max(members, key=lambda pair: pair[1])
             source_map: dict[str, dict] = {}
             for item, _score in members:
+                legacy_civilge = is_legacy_civilge(item)
                 source_key = (f"id:{item['source_id']}" if item["source_id"] is not None
+                              else "legacy:civilge" if legacy_civilge
                               else f"{item['platform']}:{item['venue'] or item['author'] or item['id']}")
                 source_map.setdefault(source_key, {
-                    "name": item["source_name"] or item["venue"] or item["platform"],
+                    "name": "Civil.ge" if legacy_civilge else item["source_name"] or item["venue"] or item["platform"],
                     "lang": item["lang_detected"] or item["source_lang"] or item["lang"],
                     "url": item["url"],
                     "rights": item["source_rights"] or "full_ok",
@@ -129,21 +146,22 @@ class Ranker:
             if representative["cluster_id"] is not None:
                 self.db.execute("UPDATE clusters SET score=? WHERE id=?",
                                 (card_score, representative["cluster_id"]))
-            rights = representative["source_rights"] or "full_ok"
+            legacy_civilge = is_legacy_civilge(representative)
+            rights = representative["source_rights"] or ("excerpt" if legacy_civilge else "full_ok")
             body_limit = 600 if rights == "excerpt" else 280 if rights == "summary_only" else 12000
             body = (representative["body"] or "")[:body_limit] or None
             cards.append({
                 "id": representative["id"],
                 "cluster_id": representative["cluster_id"],
-                "platform": representative["platform"],
+                "platform": "rss" if legacy_civilge else representative["platform"],
                 "type": representative["type"],
-                "url": representative["url"],
+                "url": representative["canonical_url"] or representative["url"] if legacy_civilge else representative["url"],
                 "title": representative["title"],
                 "body": body,
                 "author": representative["author"],
                 "author_url": representative["author_url"],
-                "venue": representative["source_name"] or representative["venue"],
-                "source_name": representative["source_name"] or representative["venue"] or representative["platform"],
+                "venue": "Civil.ge" if legacy_civilge else representative["source_name"] or representative["venue"],
+                "source_name": "Civil.ge" if legacy_civilge else representative["source_name"] or representative["venue"] or representative["platform"],
                 "lang": representative["lang_detected"] or representative["source_lang"] or representative["lang"],
                 "genre": representative["genre"] or "other",
                 "thumb_url": representative["thumb_url"],
