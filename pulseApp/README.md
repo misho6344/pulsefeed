@@ -78,3 +78,16 @@ RSS items ინახება 7 დღე, clusters და fetch_log — 30 �
 ## სეკრეტები
 
 არ ჩადო `.env`, `api_key.txt` ან რეალური გასაღებები Git-ში. რეპოზიტორიიდან მიმდინარე ფაილები წაშლილია, მაგრამ Git history-ში არსებული მნიშვნელობები კვლავ საჯაროა. შეცვალე YouTube API key და `.env`-ში არსებული ყველა გასაღები; შემდეგ ცალკე გაწმინდე Git history.
+
+
+## Multilingual embedding batch (optional)
+
+RSS ingest does **not** call an embedding model synchronously. New RSS items enter `embedding_queue`; the separate `POST /internal/embeddings` worker processes batches and merges clusters when cosine similarity is at least `0.86`.
+
+To activate it:
+1. Set `EMBEDDING_API_URL` to an OpenAI-compatible embeddings endpoint in Render.
+2. Set `EMBEDDING_API_KEY` if the provider requires authentication.
+3. Set `EMBEDDING_MODEL` to a multilingual model that supports Georgian, Russian and English. The default name is `intfloat/multilingual-e5-small`; the provider must actually host that model.
+4. Add GitHub repository secret `PULSEFEED_EMBEDDINGS_ENABLED=true`.
+
+The batch is scheduled by the existing 10-minute GitHub Actions workflow. Without a provider URL, the queue remains pending and the feature stays disabled; no model is downloaded or loaded into the web process.
