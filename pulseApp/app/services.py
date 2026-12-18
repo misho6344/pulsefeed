@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
+from pathlib import Path
 
 import httpx
 
 from .collectors.base import PlatformStatus
 from .collectors.youtube import Quota
-from .config import Config
+from .config import Config, ROOT
 from .db import DB
 from .dedupe import SimhashIndex
 from .hub import Hub
@@ -33,6 +35,7 @@ class Services:
         self.status: dict[str, PlatformStatus] = {}
         self.client: httpx.AsyncClient | None = None
         self.tasks: list[asyncio.Task] = []
+        self.collectors = []
         self.seed_sources()
         self.ingestor.load_index()
 
@@ -63,14 +66,30 @@ class Services:
                     "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, active=1",
                     (platform, user, poll),
                 )
+        registry_path = ROOT / "config" / "sources.json"
+        registry = json.loads(registry_path.read_text(encoding="utf-8")) if registry_path.is_file() else []
+        for source in registry:
+            slug = source["slug"]
+            wanted.add(("rss", slug))
+            interval = max(60, int(source.get("interval_s", 900)))
+            enabled = int(bool(source.get("enabled", True)))
+            self.db.execute(
+                "INSERT INTO sources (platform, external_id, kind, poll_interval_s, slug, name, feed_url, lang, "
+                "reliability, rights, enabled, active) VALUES ('rss', ?, 'feed', ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
+                "slug=excluded.slug, name=excluded.name, feed_url=excluded.feed_url, lang=excluded.lang, "
+                "reliability=excluded.reliability, rights=excluded.rights, enabled=excluded.enabled, active=excluded.active",
+                (slug, interval, slug, source["name"], source["feed_url"], source["lang"],
+                 float(source.get("reliability", 0.7)), source.get("rights", "excerpt"), enabled, enabled),
+            )
         for r in self.db.query("SELECT id, platform, external_id FROM sources WHERE active=1"):
             if (r["platform"], r["external_id"]) not in wanted:
-                self.db.execute("UPDATE sources SET active=0 WHERE id=?", (r["id"],))
+                self.db.execute("UPDATE sources SET active=0, enabled=0 WHERE id=?", (r["id"],))
 
     # ------------------------------------------------------------------
     async def rank_and_publish(self) -> None:
-        boards = await asyncio.to_thread(self.ranker.run_once)
-        self.hub.publish(boards.hot, boards.day, boards.provisional)
+        boards = await asyncio.to_thread(self.ranker.run_multilingual_once)
+        self.hub.publish(boards.hot, boards.day, boards.provisional, boards.latest)
 
     async def ranker_loop(self) -> None:
         while True:
@@ -114,7 +133,7 @@ class Services:
 
     # ------------------------------------------------------------------
     async def start(self, with_collectors: bool = True) -> None:
-        from .collectors.civilge import CivilGeCollector
+        from .collectors.rss import RSSCollector
         from .collectors.demo import DemoCollector
         from .collectors.instagram import InstagramCollector
         from .collectors.reddit import RedditCollector
@@ -131,13 +150,34 @@ class Services:
             if self.cfg.demo:
                 collectors = [DemoCollector(self)]
             else:
-                collectors = [YouTubeCollector(self), RedditCollector(self), CivilGeCollector(self)]
+                collectors = [YouTubeCollector(self), RedditCollector(self)]
+                for source in self.db.query("SELECT *, poll_interval_s AS interval_s FROM sources WHERE platform='rss' AND active=1 AND enabled=1 ORDER BY slug"):
+                    collectors.append(RSSCollector(self, source))
                 if self.cfg.instagram_accounts:
                     collectors.append(InstagramCollector(self))
                 if self.cfg.x_accounts:
                     collectors.append(XCollector(self))
+            self.collectors = collectors
             for col in collectors:
                 self.tasks.append(asyncio.create_task(col.run_forever(), name=f"collector-{col.platform}"))
+
+    async def refresh_once(self) -> dict:
+        """Run one isolated cycle per configured collector, outside the HTTP request task."""
+        if self.client is None:
+            self.client = httpx.AsyncClient(follow_redirects=True, headers={"Accept-Encoding": "gzip"})
+        async def run(col):
+            lock = getattr(col, "_cycle_lock", None)
+            if lock is None:
+                return await col.cycle()
+            async with lock:
+                return await col.cycle()
+        results = await asyncio.gather(*(run(col) for col in self.collectors), return_exceptions=True)
+        await self.rank_and_publish()
+        return {
+            "collectors": len(results),
+            "succeeded": sum(1 for value in results if not isinstance(value, Exception)),
+            "failed": sum(1 for value in results if isinstance(value, Exception)),
+        }
 
     async def stop(self) -> None:
         for t in self.tasks:
