@@ -66,25 +66,31 @@ class Services:
                     "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, active=1",
                     (platform, user, poll),
                 )
-        registry_path = ROOT / "config" / "sources.json"
-        registry = json.loads(registry_path.read_text(encoding="utf-8")) if registry_path.is_file() else []
-        for source in registry:
-            slug = source["slug"]
-            wanted.add(("rss", slug))
-            interval = max(60, int(source.get("interval_s", 900)))
-            enabled = int(bool(source.get("enabled", True)))
-            self.db.execute(
-                "INSERT INTO sources (platform, external_id, kind, poll_interval_s, slug, name, feed_url, lang, "
-                "reliability, rights, enabled, active) VALUES ('rss', ?, 'feed', ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-                "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
-                "slug=excluded.slug, name=excluded.name, feed_url=excluded.feed_url, lang=excluded.lang, "
-                "reliability=excluded.reliability, rights=excluded.rights, enabled=excluded.enabled, active=excluded.active",
-                (slug, interval, slug, source["name"], source["feed_url"], source["lang"],
-                 float(source.get("reliability", 0.7)), source.get("rights", "excerpt"), enabled, enabled),
-            )
-        for r in self.db.query("SELECT id, platform, external_id FROM sources WHERE active=1"):
+        for r in self.db.query("SELECT id, platform, external_id FROM sources WHERE active=1 AND platform!='rss'"):
             if (r["platform"], r["external_id"]) not in wanted:
                 self.db.execute("UPDATE sources SET active=0, enabled=0 WHERE id=?", (r["id"],))
+
+    def seed_rss_sources(self) -> None:
+            registry_path = ROOT / "config" / "sources.json"
+            registry = json.loads(registry_path.read_text(encoding="utf-8")) if registry_path.is_file() else []
+            for source in registry:
+                slug = source["slug"]
+                wanted.add(("rss", slug))
+                interval = max(60, int(source.get("interval_s", 900)))
+                enabled = int(bool(source.get("enabled", True)))
+                self.db.execute(
+                    "INSERT INTO sources (platform, external_id, kind, poll_interval_s, slug, name, feed_url, lang, "
+                    "reliability, rights, enabled, active) VALUES ('rss', ?, 'feed', ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
+                    "slug=excluded.slug, name=excluded.name, feed_url=excluded.feed_url, lang=excluded.lang, "
+                    "reliability=excluded.reliability, rights=excluded.rights, enabled=excluded.enabled, active=excluded.active",
+                    (slug, interval, slug, source["name"], source["feed_url"], source["lang"],
+                     float(source.get("reliability", 0.7)), source.get("rights", "excerpt"), enabled, enabled),
+                )
+            enabled_slugs = {source["slug"] for source in registry if source.get("enabled", True)}
+        for row in self.db.query("SELECT id, external_id FROM sources WHERE platform='rss' AND active=1"):
+            if row["external_id"] not in enabled_slugs:
+                self.db.execute("UPDATE sources SET active=0, enabled=0 WHERE id=?", (row["id"],))
 
     # ------------------------------------------------------------------
     async def rank_and_publish(self) -> None:
@@ -141,6 +147,7 @@ class Services:
         from .collectors.youtube import YouTubeCollector
 
         self.client = httpx.AsyncClient(follow_redirects=True, headers={"Accept-Encoding": "gzip"})
+        self.seed_rss_sources()
         await self.rank_and_publish()      # რესტარტის შემდეგ დაფა მაშინვე ივსება ბაზიდან
         self.tasks = [
             asyncio.create_task(self.ranker_loop(), name="ranker"),
