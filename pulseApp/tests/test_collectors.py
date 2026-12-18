@@ -92,7 +92,8 @@ def test_youtube_georgia_search_discovers_and_hydrates_targeted_videos(cfg):
     assert search_path == "/youtube/v3/search"
     assert search["regionCode"] == "GE" and search["relevanceLanguage"] == "ka"
     assert search["order"] == "viewCount" and search["type"] == "video"
-    assert search["q"] == "ქართული"
+    from app.collectors.youtube import GEORGIA_GENRE_QUERIES
+    assert search["q"] == GEORGIA_GENRE_QUERIES["news"][0]
     from app.collectors.youtube import GEORGIA_SEARCH_QUERIES
     assert len(GEORGIA_SEARCH_QUERIES) >= 25
     assert "ქართული ფეხბურთი" in GEORGIA_SEARCH_QUERIES
@@ -572,3 +573,55 @@ def test_reddit_external_link_post_uses_archive_preview_without_extra_search(cfg
     assert row["thumb_url"] == "https://www.wargamer.com/wp-content/sites/wargamer/2026/12/tabletop-simulator-550x309.jpg"
     assert [path for path, _ in calls] == ["/api/posts/search", "/api/posts/ids"]
     assert col._err == 0 and col._ok == 1
+
+
+def test_georgia_search_covers_every_genre_once_per_day(cfg):
+    from app.collectors.youtube import GEORGIA_GENRES, GEORGIA_GENRE_QUERIES
+    queries = []
+
+    def handler(req):
+        if req.url.path == "/youtube/v3/search":
+            queries.append(req.url.params["q"])
+            return httpx.Response(200, json={"items": []})
+        raise AssertionError("no hydrate for empty search")
+
+    svc = make_svc(cfg, handler)
+
+    async def go():
+        RATE.configure("youtube", 0)
+        col = YouTubeCollector(svc)
+        for _ in range(len(GEORGIA_GENRES)):
+            await col._search_georgia()
+
+    run(go())
+    owner = {q: g for g, qs in GEORGIA_GENRE_QUERIES.items() for q in qs}
+    assert sorted(owner[q] for q in queries) == sorted(GEORGIA_GENRES)
+
+
+def test_georgia_item_takes_search_genre_when_category_is_generic(cfg):
+    from app.collectors.youtube import GEORGIA_GENRES
+    video = {**YT["items"][0], "id": "sciVid00001",
+             "snippet": {**YT["items"][0]["snippet"], "title": "ქართული მეცნიერება", "defaultAudioLanguage": "ka",
+                         "categoryId": "24"}}
+
+    def handler(req):
+        if req.url.path == "/youtube/v3/search":
+            return httpx.Response(200, json={"items": [{"id": {"videoId": "sciVid00001"}}]})
+        return httpx.Response(200, json={"items": [video]})
+
+    svc = make_svc(cfg, handler)
+
+    async def go():
+        RATE.configure("youtube", 0)
+        col = YouTubeCollector(svc)
+        col._georgia_query_index = GEORGIA_GENRES.index("science")
+        await col._search_georgia()
+
+    run(go())
+    assert svc.db.one("SELECT genre FROM items WHERE external_id='sciVid00001'")["genre"] == "science"
+
+
+def test_business_has_reddit_sources():
+    from app.genres import genre_for_subreddit
+    assert genre_for_subreddit("wallstreetbets") == "business"
+    assert genre_for_subreddit("economics") == "business"
