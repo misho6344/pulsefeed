@@ -126,6 +126,9 @@ class Ranker:
                 })
             cluster_bonus = 0.08 * math.log2(1 + len(source_map))
             card_score = max_score + cluster_bonus
+            if representative["cluster_id"] is not None:
+                self.db.execute("UPDATE clusters SET score=? WHERE id=?",
+                                (card_score, representative["cluster_id"]))
             rights = representative["source_rights"] or "full_ok"
             body_limit = 600 if rights == "excerpt" else 280 if rights == "summary_only" else 12000
             body = (representative["body"] or "")[:body_limit] or None
