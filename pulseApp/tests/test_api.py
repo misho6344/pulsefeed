@@ -51,6 +51,18 @@ def test_feed_filters(client):
     assert [e["lang"] for e in client.get("/api/v1/feed?lang=ka").json()["items"]] == ["ka"]
 
 
+def test_news_rss_is_included_in_unified_x_filter(client):
+    svc = client.app.state.svc
+    svc.hub.entries["hot"] = [{
+        "id": 987, "platform": "rss", "type": "post", "lang": "ka",
+        "sources": [], "genre": "news",
+    }]
+    response = client.get("/api/v1/feed?platforms=x")
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()["items"]] == [987]
+    assert response.json()["facets"]["platform"] == {"x": 1}
+
+
 def test_civilge_platform_filter_aliases_to_unified_x(client):
     svc = client.app.state.svc
     item_id = add_item(svc.db, "x", "civilge:123", published=NOW - 300, author="Civil Georgia")
