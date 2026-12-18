@@ -23,7 +23,7 @@ from .services import Services
 
 log = logging.getLogger("pulsefeed.api")
 
-Genre = Literal["news", "sports", "music", "gaming", "entertainment", "comedy", "tech", "science", "education", "lifestyle", "animals", "other"]
+Genre = Literal["news", "sports", "music", "gaming", "entertainment", "comedy", "tech", "science", "business", "education", "lifestyle", "animals", "other"]
 assert set(Genre.__args__) == set(GENRES)
 WEB_DIR = ROOT / "web"
 SSE_HEARTBEAT_S = 20
