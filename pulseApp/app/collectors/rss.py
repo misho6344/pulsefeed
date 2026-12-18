@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import calendar
 import hashlib
 import logging
 import re
@@ -14,6 +15,7 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin
 
 import httpx
+import feedparser
 
 from ..genres import genre_for_rss
 from ..models import RawItem, canonicalize_url, guess_lang, safe_url
@@ -104,44 +106,83 @@ def _html_content(value: str, base_url: str) -> tuple[str, str | None]:
 
 def parse_feed(xml: str, source: dict, now: int | None = None) -> list[RawItem]:
     now = int(time.time()) if now is None else int(now)
-    root = ET.fromstring(xml)
     slug = source["slug"]
     source_lang = source["lang"]
     source_id = int(source["id"])
     out: list[RawItem] = []
     seen: set[str] = set()
-    for node in root.iter():
-        if _local(node.tag) not in {"item", "entry"}:
-            continue
-        raw_link = _link(node)
+    try:
+        root = ET.fromstring(xml)
+        entries = []
+        for node in root.iter():
+            if _local(node.tag) not in {"item", "entry"}:
+                continue
+            content_node = _child(node, "encoded", "content", "description", "summary")
+            entries.append({
+                "link": _link(node),
+                "guid": _text(node, "guid", "id"),
+                "date": _text(node, "pubdate", "published", "updated", "date", "issued"),
+                "title": _text(node, "title"),
+                "content": "".join(content_node.itertext()) if content_node is not None else "",
+                "author": _text(node, "creator", "author", "name"),
+                "images": [
+                    child.attrib.get("url") for child in node.iter()
+                    if _local(child.tag) in {"content", "thumbnail", "enclosure"}
+                    and child.attrib.get("url")
+                    and (not child.attrib.get("type") or child.attrib.get("type", "").startswith("image/"))
+                ],
+            })
+    except ET.ParseError:
+        # Some publishers emit recoverable, malformed XML. Keep strict parsing for
+        # valid feeds and use feedparser only as a tolerant recovery path.
+        parsed = feedparser.parse(xml)
+        entries = []
+        for entry in parsed.entries:
+            links = entry.get("links") or []
+            raw_link = entry.get("link") or next(
+                (link.get("href") for link in links if link.get("rel", "alternate") in {"alternate", "canonical"}), ""
+            )
+            date_struct = entry.get("published_parsed") or entry.get("updated_parsed")
+            published = calendar.timegm(date_struct) if date_struct else None
+            content_values = entry.get("content") or []
+            raw_content = content_values[0].get("value", "") if content_values else entry.get("summary", "")
+            images = []
+            for enclosure in entry.get("enclosures") or []:
+                if enclosure.get("href") and (not enclosure.get("type") or enclosure.get("type", "").startswith("image/")):
+                    images.append(enclosure["href"])
+            for media in entry.get("media_thumbnail") or []:
+                if media.get("url"):
+                    images.append(media["url"])
+            entries.append({
+                "link": raw_link, "guid": entry.get("id", ""),
+                "date": published, "title": entry.get("title", ""),
+                "content": raw_content, "author": (entry.get("author_detail") or {}).get("name") or entry.get("author", ""),
+                "images": images,
+            })
+    for entry in entries:
+        raw_link = entry["link"]
         url = safe_url(urljoin(source["feed_url"], raw_link)) if raw_link else None
         canonical = canonicalize_url(url)
         if not url or not canonical:
             continue
-        date_value = _text(node, "pubdate", "published", "updated", "date", "issued")
-        published = _published(date_value)
+        date_value = entry["date"]
+        published = date_value if isinstance(date_value, int) else _published(date_value)
         # Feeds such as BBC/DW may contain old entries before current entries; never trust feed order.
         if published is None or published > now + 900 or published < now - MAX_AGE_S:
             continue
-        guid = _text(node, "guid", "id") or canonical
-        external_id = f"{slug}:{hashlib.sha256(guid.encode('utf-8')).hexdigest()[:32]}"
+        guid = entry["guid"] or canonical
+        external_id = f"{slug}:{hashlib.sha256(str(guid).encode('utf-8')).hexdigest()[:32]}"
         if external_id in seen:
             continue
         seen.add(external_id)
-        title = _text(node, "title")
-        content_node = _child(node, "encoded", "content", "description", "summary")
-        raw_content = "".join(content_node.itertext()) if content_node is not None else ""
-        body, html_image = _html_content(raw_content, url)
+        title = str(entry["title"] or "").strip()
+        body, html_image = _html_content(str(entry["content"] or ""), url)
         thumb = html_image
-        for child in node.iter():
-            if _local(child.tag) in {"content", "thumbnail", "enclosure"}:
-                candidate = child.attrib.get("url")
-                mime = child.attrib.get("type", "")
-                if candidate and (not mime or mime.startswith("image/")):
-                    thumb = safe_url(urljoin(url, candidate)) or thumb
-                    if thumb:
-                        break
-        author = _text(node, "creator", "author", "name")[:100] or source["name"]
+        for candidate in entry["images"]:
+            thumb = safe_url(urljoin(url, candidate)) or thumb
+            if thumb:
+                break
+        author = str(entry["author"] or "")[:100] or source["name"]
         detected = guess_lang(f"{title} {body}")
         effective_lang = detected or source_lang
         out.append(RawItem(
