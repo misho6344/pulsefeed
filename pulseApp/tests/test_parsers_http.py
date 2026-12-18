@@ -207,7 +207,12 @@ def test_youtube_georgia_search_uses_separate_georgian_queries():
     assert "ქართული" in GEORGIA_SEARCH_QUERIES
     assert "ქართული მუსიკა" in GEORGIA_SEARCH_QUERIES
     assert "ქართული სპორტი" in GEORGIA_SEARCH_QUERIES
-    assert len(GEORGIA_SEARCH_QUERIES) >= 5
+    assert "ქართული ფეხბურთი" in GEORGIA_SEARCH_QUERIES
+    assert "ქართული ფილმი" in GEORGIA_SEARCH_QUERIES
+    assert "ქართული პოდკასტი" in GEORGIA_SEARCH_QUERIES
+    assert "ქართული ტექნოლოგიები" in GEORGIA_SEARCH_QUERIES
+    assert "ქართული რეცეპტები" in GEORGIA_SEARCH_QUERIES
+    assert len(GEORGIA_SEARCH_QUERIES) >= 25
     assert all("|" not in query for query in GEORGIA_SEARCH_QUERIES)
 
 
