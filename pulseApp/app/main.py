@@ -173,6 +173,7 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
         def load():
             row = svc.db.one(
                 "SELECT i.*, sc.velocity, sc.score, sc.z, src.name AS source_name, "
+                "CASE WHEN i.venue='Civil.ge RSS' THEN 'Civil.ge' ELSE src.name END AS source_name, "
                 "src.lang AS source_lang, CASE WHEN src.rights IS NOT NULL THEN src.rights "
                 "WHEN i.venue='Civil.ge RSS' OR i.external_id LIKE 'civilge:%' THEN 'excerpt' ELSE 'full_ok' END AS rights "
                 "FROM items i LEFT JOIN scores sc ON sc.item_id=i.id "
