@@ -5,8 +5,9 @@ services:
     runtime: python
     plan: free
     region: frankfurt
-    buildCommand: pip install -r pulseApp/requirements.txt
-    startCommand: cd pulseApp && python -m app
+    rootDir: pulseApp
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m app
     healthCheckPath: /healthz
     autoDeploy: true
     envVars:
