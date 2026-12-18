@@ -176,8 +176,62 @@ class DB:
             for name, declaration in additions.items():
                 if name not in cols:
                     self.conn.execute(f"ALTER TABLE items ADD COLUMN {name} {declaration}")
+            # Upgrade pre-multilingual databases: ALTER TABLE cannot add REFERENCES constraints.
+            fk_cols = {r[3] for r in self.conn.execute("PRAGMA foreign_key_list(items)")}
+            if not {"source_id", "cluster_id"} <= fk_cols:
+                for index_name in ("ix_items_first_seen", "ix_items_published", "ix_items_dup",
+                                   "ix_items_canonical", "ix_items_source_ext", "ix_items_cluster"):
+                    self.conn.execute(f"DROP INDEX IF EXISTS {index_name}")
+                self.conn.execute("ALTER TABLE items RENAME TO items_legacy_migration")
+                self.conn.execute("""
+                    CREATE TABLE items (
+                      id INTEGER PRIMARY KEY,
+                      source_id INTEGER REFERENCES sources(id),
+                      lang_detected TEXT,
+                      fetched_at INTEGER,
+                      cluster_id INTEGER REFERENCES clusters(id),
+                      platform TEXT NOT NULL,
+                      external_id TEXT NOT NULL,
+                      url TEXT NOT NULL,
+                      canonical_url TEXT,
+                      author TEXT,
+                      author_url TEXT,
+                      venue TEXT,
+                      type TEXT NOT NULL,
+                      title TEXT,
+                      body TEXT,
+                      lang TEXT,
+                      genre TEXT,
+                      thumb_url TEXT,
+                      embed_url TEXT,
+                      hls_url TEXT,
+                      published_at INTEGER NOT NULL,
+                      first_seen_at INTEGER NOT NULL,
+                      content_hash INTEGER,
+                      dup_of INTEGER,
+                      is_nsfw INTEGER NOT NULL DEFAULT 0,
+                      UNIQUE (platform, external_id)
+                    )
+                """)
+                self.conn.execute("""
+                    INSERT INTO items (
+                      id, source_id, lang_detected, fetched_at, cluster_id, platform, external_id, url,
+                      canonical_url, author, author_url, venue, type, title, body, lang, genre, thumb_url,
+                      embed_url, hls_url, published_at, first_seen_at, content_hash, dup_of, is_nsfw
+                    )
+                    SELECT
+                      id, source_id, lang_detected, fetched_at, cluster_id, platform, external_id, url,
+                      canonical_url, author, author_url, venue, type, title, body, lang, genre, thumb_url,
+                      embed_url, hls_url, published_at, first_seen_at, content_hash, dup_of, is_nsfw
+                    FROM items_legacy_migration
+                """)
+                self.conn.execute("DROP TABLE items_legacy_migration")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_first_seen ON items (first_seen_at)")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_published ON items (published_at)")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_dup ON items (dup_of)")
             self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_canonical ON items (canonical_url)")
             self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_source_ext ON items(source_id, external_id) WHERE source_id IS NOT NULL")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_cluster ON items(cluster_id)")
             self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_cluster ON items(cluster_id)")
             self.conn.execute("CREATE INDEX IF NOT EXISTS ix_fetch_log_source_time ON fetch_log(source_id, started_at)")
             # Fold previously collected Civil.ge rows into the unified X platform without losing IDs or snapshots.
