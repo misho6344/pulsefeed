@@ -7,6 +7,7 @@ from app.models import RawItem, canonicalize_url
 from app.config import Config
 from app.services import Services
 from app.embeddings import cosine_similarity, merge_story_clusters
+from app.genres import genre_for_rss
 from tests.conftest import NOW
 
 
@@ -286,3 +287,12 @@ def test_cluster_language_filter_matches_every_publisher_language():
     facets = hub.facets("latest", None, None, None, None)
     assert facets["lang"]["ka"] == 1
     assert facets["lang"]["en"] == 1
+
+
+
+def test_rss_topic_classifier_supports_three_languages():
+    assert genre_for_rss("AI technology startup", "") == "tech"
+    assert genre_for_rss("ეკონომიკის ზრდა და ბიზნესი", "") == "business"
+    assert genre_for_rss("Научное исследование", "") == "science"
+    assert genre_for_rss("Football championship", "") == "sports"
+    assert genre_for_rss("General political headline", "") == "news"
