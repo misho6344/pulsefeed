@@ -12,6 +12,8 @@ DEFAULT_REDDIT_SOURCES = (
     "gaming/hot", "movies/hot", "sports/hot", "music/hot", "space/hot",
     # საქართველოს თემატური საზოგადოებები — hot ფიდი
     "sakartvelo/hot", "sakartvelo_ge/hot", "tbilisi/hot", "batumi/hot",
+    # დამატებითი ქართული ენის/საზოგადოების წყაროები
+    "kartvelian/hot", "georgia_sakartvelo/hot", "realgeorgia/hot",
 )
 
 DEFAULT_WEIGHTS = {"youtube": 1.0, "reddit": 1.0, "instagram": 1.0, "x": 1.0, "civilge": 1.0}

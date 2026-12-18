@@ -336,7 +336,10 @@ class RedditCollector(BaseCollector):
             # Source ფორმატი რჩება subreddit/sort; Arctic Shift-ში sort არის created_utc,
             # ამიტომ hot/rising-ის ნაცვლად ვიღებთ უახლეს საჯაროდ არქივირებულ პოსტებს.
             subreddit = src["external_id"].split("/", 1)[0].strip()
-            is_georgia_source = subreddit.lower() in {"sakartvelo", "sakartvelo_ge", "tbilisi", "batumi"}
+            is_georgia_source = subreddit.lower() in {
+                "sakartvelo", "sakartvelo_ge", "tbilisi", "batumi",
+                "kartvelian", "georgia_sakartvelo", "realgeorgia",
+            }
             params = {
                 # ქართულ წყაროებში უფრო ღრმა ფანჯარა გვჭირდება, რომ მხოლოდ ბოლო პოსტები არ გამოჩნდეს.
                 "limit": 50 if is_georgia_source else 25,
@@ -469,10 +472,23 @@ class RedditCollector(BaseCollector):
                     else:
                         log.info("Archive and page metadata supplied no preview images for %d items in r/%s", len(media_items), subreddit)
                 self.mark(True)
+                ingest_result = None
                 if items:
-                    res = await asyncio.to_thread(self.svc.ingestor.ingest, items)
-                    self.status.items_total += res.new
+                    ingest_result = await asyncio.to_thread(self.svc.ingestor.ingest, items)
+                    self.status.items_total += ingest_result.new
                     total += len(items)
+                georgian_items = sum(
+                    1 for item in items
+                    if (item.lang or "").split("-", 1)[0].lower() == "ka"
+                )
+                log.info(
+                    "Reddit r/%s fetched=%d lang_ka=%d new=%d updated=%d duplicates=%d skipped=%d",
+                    subreddit, len(items), georgian_items,
+                    ingest_result.new if ingest_result else 0,
+                    ingest_result.updated if ingest_result else 0,
+                    ingest_result.duplicates if ingest_result else 0,
+                    ingest_result.skipped if ingest_result else 0,
+                )
                 await asyncio.to_thread(self._touch, src["id"])
             except FetchError as exc:
                 self.mark(False, str(exc))

@@ -103,10 +103,41 @@ class Hub:
                 if self._matches_member(entry, member, platforms, itype, lang, genre)
             ]
             if matches:
+                # ქართულ ვერსიას ვანიჭებთ უპირატესობას, როცა ამბავი რამდენიმე ენაზეა
+                # დაჯგუფებული და მომხმარებელს ენა პირდაპირ არ აურჩევია.
+                chosen = None
+                if lang is None:
+                    chosen = next(
+                        (m for m in matches if (m.get("lang") or "").split("-", 1)[0].lower() == "ka"),
+                        None,
+                    )
                 # If a platform/language filter selects a non-primary cluster member,
                 # project that member into the card so its own media/detail endpoint is used.
-                chosen = next((m for m in matches if m.get("_primary")), matches[0])
+                if chosen is None:
+                    chosen = next((m for m in matches if m.get("_primary")), matches[0])
                 out.append(self._project_member(entry, chosen, members))
+
+        if board != "latest" and lang is None:
+            # Hot/Day-ის პირველ გვერდზე ქართულ მასალას ვუთმობთ დაახლოებით 2/3 ადგილს,
+            # როცა საკმარისი ქართული კონტენტი არსებობს; დანარჩენ ენებსაც ვინარჩუნებთ.
+            georgian = [
+                item for item in out
+                if (item.get("lang") or "").split("-", 1)[0].lower() == "ka"
+            ]
+            other = [
+                item for item in out
+                if (item.get("lang") or "").split("-", 1)[0].lower() != "ka"
+            ]
+            if georgian:
+                balanced = []
+                while georgian:
+                    balanced.extend(georgian[:2])
+                    del georgian[:2]
+                    if other:
+                        balanced.append(other.pop(0))
+                balanced.extend(other)
+                out = balanced
+
         # YouTube-ის შერჩეული ვიდეოები ერთმანეთში ნახვების რაოდენობით დავალაგოთ.
         # სხვა პლატფორმების პოზიციები უცვლელი რჩება; Latest დაფა ქრონოლოგიურია.
         if board != "latest":

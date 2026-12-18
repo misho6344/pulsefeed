@@ -116,6 +116,57 @@ def test_youtube_cards_are_ordered_by_views_in_hot_and_day_but_latest_stays_chro
     assert [card["id"] for card in hub.filtered("hot", {"youtube"}, None, None)] == [3, 5, 1]
     assert [card["id"] for card in latest] == [1, 2, 3, 4, 5]
 
+def test_combined_feed_prefers_georgian_member_of_a_cluster(stack):
+    from app.hub import Hub
+
+    cluster = {
+        "id": 1, "platform": "youtube", "type": "video", "title": "English version",
+        "url": "https://youtube.com/watch?v=abc123XYZ_-", "lang": "en",
+        "published_at": NOW, "stats": {"views": 1000},
+        "also": [{
+            "id": 2, "platform": "reddit", "type": "post", "title": "ქართული ვერსია",
+            "url": "https://reddit.com/r/sakartvelo/comments/abc123/", "lang": "ka",
+            "published_at": NOW, "stats": {"views": None},
+        }],
+    }
+    hub = Hub()
+    hub.publish([cluster], [cluster], False, [cluster])
+
+    combined = hub.filtered("hot", {"youtube", "reddit"}, None, None)
+    youtube_only = hub.filtered("hot", {"youtube"}, None, None)
+    reddit_only = hub.filtered("hot", {"reddit"}, None, None)
+
+    assert len(combined) == len(youtube_only) == len(reddit_only) == 1
+    assert combined[0]["id"] == 2 and combined[0]["lang"] == "ka"
+    assert youtube_only[0]["id"] == 1
+    assert reddit_only[0]["id"] == 2
+
+
+def test_hot_and_day_keep_a_two_to_one_georgian_content_mix():
+    from app.hub import Hub
+
+    entries = [
+        {"id": 1, "platform": "reddit", "lang": "en", "stats": {"views": 10}},
+        {"id": 2, "platform": "reddit", "lang": "ka", "stats": {"views": 20}},
+        {"id": 3, "platform": "reddit", "lang": "en", "stats": {"views": 30}},
+        {"id": 4, "platform": "reddit", "lang": "ka", "stats": {"views": 40}},
+        {"id": 5, "platform": "reddit", "lang": "ka", "stats": {"views": 50}},
+        {"id": 6, "platform": "reddit", "lang": "en", "stats": {"views": 60}},
+        {"id": 7, "platform": "reddit", "lang": "en", "stats": {"views": 70}},
+        {"id": 8, "platform": "reddit", "lang": "ka", "stats": {"views": 80}},
+        {"id": 9, "platform": "reddit", "lang": "en", "stats": {"views": 90}},
+    ]
+    hub = Hub()
+    hub.publish(entries, entries, False, entries)
+
+    for board in ("hot", "day"):
+        result = hub.filtered(board, None, None, None)
+        assert [item["id"] for item in result[:6]] == [2, 4, 1, 5, 8, 3]
+        assert sum(item["lang"] == "ka" for item in result[:6]) == 4
+
+    # Latest remains chronological, independent of language-balancing behavior.
+    assert [item["id"] for item in hub.filtered("latest", None, None, None)] == list(range(1, 10))
+
 def test_distinct_titles_are_not_duplicates(stack):
     ing = stack["ingestor"]
     ing.ingest([raw("a", title="Rocket launch from the coast of Florida tonight at nine")], now=NOW)

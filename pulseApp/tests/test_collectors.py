@@ -198,6 +198,28 @@ def test_reddit_cycle_fetches_arctic_shift_and_deduplicates(cfg):
 
 
 
+def test_additional_georgian_subreddits_use_the_deeper_archive_window(cfg):
+    calls = []
+
+    def handler(req):
+        calls.append(dict(req.url.params))
+        return httpx.Response(200, json={"data": []})
+
+    svc = make_svc(cfg, handler, reddit_sources=("kartvelian/hot",), reddit_poll_s=0)
+
+    async def go():
+        RATE.configure("reddit", 0)
+        col = RedditCollector(svc)
+        await col.cycle()
+        return col
+
+    col = run(go())
+    assert len(calls) == 1
+    assert calls[0]["subreddit"] == "kartvelian"
+    assert calls[0]["limit"] == "50"
+    assert int(calls[0]["after"]) <= int(time.time()) - 6 * 86400
+    assert col._err == 0 and col._ok == 1
+
 def test_reddit_422_retries_with_smaller_window(cfg):
     calls = []
 
@@ -416,7 +438,10 @@ def test_default_youtube_category_regions_include_georgia():
 def test_default_reddit_sources_include_georgian_communities(monkeypatch):
     from app.config import DEFAULT_REDDIT_SOURCES, load_config
 
-    assert {"sakartvelo/hot", "sakartvelo_ge/hot", "tbilisi/hot", "batumi/hot"} <= set(DEFAULT_REDDIT_SOURCES)
+    assert {
+        "sakartvelo/hot", "sakartvelo_ge/hot", "tbilisi/hot", "batumi/hot",
+        "kartvelian/hot", "georgia_sakartvelo/hot", "realgeorgia/hot",
+    } <= set(DEFAULT_REDDIT_SOURCES)
     monkeypatch.setenv("REDDIT_SOURCES", "AskCaucasus/hot")
     assert set(DEFAULT_REDDIT_SOURCES) | {"AskCaucasus/hot"} == set(load_config().reddit_sources)
 
