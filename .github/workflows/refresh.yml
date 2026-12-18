@@ -23,7 +23,7 @@ jobs:
             echo "::notice::Configure PULSEFEED_URL and PULSEFEED_REFRESH_SECRET repository secrets."
             exit 0
           fi
-          curl --fail-with-body --silent --show-error --max-time 25 \
+          curl --fail-with-body --silent --show-error --retry 3 --retry-all-errors --retry-delay 5 --max-time 25 \
             --request POST "${PULSEFEED_URL%/}/internal/refresh" \
             --header "X-PulseFeed-Secret: $PULSEFEED_REFRESH_SECRET" \
             --header "Accept: application/json"
