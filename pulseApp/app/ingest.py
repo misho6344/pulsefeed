@@ -165,6 +165,11 @@ class Ingestor:
                 )
             if row["cluster_id"] is not None:
                 self._refresh_cluster(conn, int(row["cluster_id"]), now)
+            if it.source_id:
+                conn.execute(
+                    "INSERT OR IGNORE INTO embedding_queue(item_id,status,created_at,updated_at) "
+                    "VALUES(?,'pending',?,?)", (item_id, now, now)
+                )
             if is_civilge:
                 has_metrics = conn.execute(
                     "SELECT 1 FROM snapshots WHERE item_id=? AND "
@@ -229,6 +234,11 @@ class Ingestor:
                 self.index.add(item_id, h, now)
             if cluster_id is not None:
                 self._refresh_cluster(conn, int(cluster_id), now)
+            if it.source_id:
+                conn.execute(
+                    "INSERT OR IGNORE INTO embedding_queue(item_id,status,created_at,updated_at) "
+                    "VALUES(?,'pending',?,?)", (item_id, now, now)
+                )
             res.new += 1
 
         if not preserve_metrics:
