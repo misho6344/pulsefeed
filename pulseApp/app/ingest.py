@@ -166,9 +166,12 @@ class Ingestor:
                 matched = conn.execute(
                     "SELECT id, source_id, lang_detected, lang, cluster_id FROM items WHERE id=?", (match_id,)
                 ).fetchone()
-                if it.source_id and matched and matched["source_id"] == it.source_id:
+                if not it.source_id:
+                    # Preserve legacy social deduplication semantics until the cluster migration is complete.
                     dup_of = match_id
-                elif (it.source_id and matched and matched["source_id"] is not None
+                elif matched and matched["source_id"] == it.source_id:
+                    dup_of = match_id
+                elif (matched and matched["source_id"] is not None
                       and (matched["lang_detected"] or matched["lang"]) == lang):
                     cluster_id = self._ensure_cluster(conn, match_id, now)
             if it.source_id and cluster_id is None and dup_of is None:
