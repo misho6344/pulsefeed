@@ -29,11 +29,19 @@ jobs:
             --header "Accept: application/json"
 
       - name: Trigger optional multilingual embedding batch
-        if: ${{ secrets.PULSEFEED_EMBEDDINGS_ENABLED == 'true' }}
         env:
           PULSEFEED_URL: ${{ secrets.PULSEFEED_URL }}
           PULSEFEED_REFRESH_SECRET: ${{ secrets.PULSEFEED_REFRESH_SECRET }}
+          PULSEFEED_EMBEDDINGS_ENABLED: ${{ secrets.PULSEFEED_EMBEDDINGS_ENABLED }}
         run: |
+          if [ "$PULSEFEED_EMBEDDINGS_ENABLED" != "true" ]; then
+            echo "Embedding batch is disabled."
+            exit 0
+          fi
+          if [ -z "$PULSEFEED_URL" ] || [ -z "$PULSEFEED_REFRESH_SECRET" ]; then
+            echo "::notice::Configure PULSEFEED_URL and PULSEFEED_REFRESH_SECRET first."
+            exit 0
+          fi
           curl --fail-with-body --silent --show-error --max-time 25 \
             --request POST "${PULSEFEED_URL%/}/internal/embeddings" \
             --header "X-PulseFeed-Secret: $PULSEFEED_REFRESH_SECRET" \
