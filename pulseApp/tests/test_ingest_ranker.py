@@ -140,6 +140,8 @@ def test_combined_feed_prefers_georgian_member_of_a_cluster(stack):
     assert combined[0]["id"] == 2 and combined[0]["lang"] == "ka"
     assert youtube_only[0]["id"] == 1
     assert reddit_only[0]["id"] == 2
+    # Latest keeps the primary chronological item instead of substituting an older translation.
+    assert hub.filtered("latest", {"youtube", "reddit"}, None, None)[0]["id"] == 1
 
 
 def test_hot_and_day_keep_a_two_to_one_georgian_content_mix():

@@ -106,7 +106,7 @@ class Hub:
                 # ქართულ ვერსიას ვანიჭებთ უპირატესობას, როცა ამბავი რამდენიმე ენაზეა
                 # დაჯგუფებული და მომხმარებელს ენა პირდაპირ არ აურჩევია.
                 chosen = None
-                if lang is None:
+                if lang is None and board != "latest":
                     chosen = next(
                         (m for m in matches if (m.get("lang") or "").split("-", 1)[0].lower() == "ka"),
                         None,
