@@ -20,6 +20,8 @@ def test_multilingual_schema_has_source_and_item_metadata(tmp_path):
         assert db.one("SELECT name FROM sqlite_master WHERE type='table' AND name='quota_usage'")
         assert db.one("SELECT name FROM sqlite_master WHERE type='table' AND name='embedding_queue'")
         assert db.one("SELECT name FROM sqlite_master WHERE type='table' AND name='item_embeddings'")
+        queue_fk = db.query("PRAGMA foreign_key_list(embedding_queue)")
+        assert any(row["table"] == "items" for row in queue_fk)
     finally:
         db.close()
 
