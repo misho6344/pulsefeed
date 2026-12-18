@@ -267,3 +267,22 @@ def test_multilingual_embedding_cosine_and_cluster_merge(stack):
     assert target is not None
     assert after[0]["cluster_id"] == after[1]["cluster_id"] == target
     assert db.one("SELECT source_count FROM clusters WHERE id=?", (target,))["source_count"] == 2
+
+
+
+def test_cluster_language_filter_matches_every_publisher_language():
+    from app.hub import Hub
+    hub = Hub()
+    card = {
+        "id": 1, "platform": "rss", "type": "post", "lang": "en", "genre": "news",
+        "sources": [
+            {"name": "Georgian publisher", "lang": "ka", "url": "https://ka.example/story"},
+            {"name": "English publisher", "lang": "en", "url": "https://en.example/story"},
+        ],
+    }
+    hub.publish([card], [], False, [card])
+    assert hub.filtered("latest", None, None, "ka")
+    assert hub.filtered("latest", None, None, "en")
+    facets = hub.facets("latest", None, None, None, None)
+    assert facets["lang"]["ka"] == 1
+    assert facets["lang"]["en"] == 1
