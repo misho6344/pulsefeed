@@ -212,3 +212,26 @@ def test_rss_items_and_fetch_logs_have_separate_retention(stack):
     assert result["fetch_logs_deleted"] == 1
     assert db.one("SELECT COUNT(*) c FROM clusters WHERE id=?", (cluster,))["c"] == 1
     assert db.one("SELECT primary_item_id FROM clusters WHERE id=?", (cluster,))["primary_item_id"] is None
+
+
+
+def test_legacy_civilge_items_are_not_ranked_as_x(stack):
+    db, ranker = stack["db"], stack["ranker"]
+    db.execute(
+        "INSERT INTO items(platform,external_id,url,canonical_url,venue,type,title,body,lang,published_at,first_seen_at) "
+        "VALUES('x','civilge:legacy','https://x.com/CivilGe/status/1','https://civil.ge/archives/1',"
+        "'Civil.ge RSS','post','Civil.ge headline','Civil.ge excerpt text','en',?,?)",
+        (NOW - 300, NOW - 300),
+    )
+    db.execute(
+        "INSERT INTO items(platform,external_id,url,venue,type,title,body,lang,published_at,first_seen_at) "
+        "VALUES('x','tweet-1','https://x.com/user/status/2','X','post','X headline','X post body','en',?,?)",
+        (NOW - 200, NOW - 200),
+    )
+    boards = ranker.run_multilingual_once(now=NOW)
+    civilge = next(item for item in boards.hot if item["title"] == "Civil.ge headline")
+    xpost = next(item for item in boards.hot if item["title"] == "X headline")
+    assert civilge["platform"] == "rss"
+    assert civilge["source_name"] == "Civil.ge"
+    assert civilge["url"] == "https://civil.ge/archives/1"
+    assert xpost["platform"] == "x"
