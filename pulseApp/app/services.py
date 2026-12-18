@@ -70,7 +70,7 @@ class Services:
             if (r["platform"], r["external_id"]) not in wanted:
                 self.db.execute("UPDATE sources SET active=0, enabled=0 WHERE id=?", (r["id"],))
 
-    def seed_rss_sources(self) -> None:
+    def load_source_registry(self) -> None:
         registry_path = ROOT / "config" / "sources.json"
         registry = json.loads(registry_path.read_text(encoding="utf-8")) if registry_path.is_file() else []
         enabled_slugs = set()
@@ -202,7 +202,7 @@ class Services:
         from .collectors.youtube import YouTubeCollector
 
         self.client = httpx.AsyncClient(follow_redirects=True, headers={"Accept-Encoding": "gzip"})
-        self.seed_rss_sources()
+        self.load_source_registry()
         await self.rank_and_publish()      # რესტარტის შემდეგ დაფა მაშინვე ივსება ბაზიდან
         self.tasks = [
             asyncio.create_task(self.ranker_loop(), name="ranker"),
