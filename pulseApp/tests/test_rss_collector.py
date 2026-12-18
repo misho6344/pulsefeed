@@ -6,6 +6,7 @@ from app.collectors.rss import parse_feed
 from app.models import RawItem, canonicalize_url
 from app.config import Config
 from app.services import Services
+from app.embeddings import cosine_similarity, merge_story_clusters
 from tests.conftest import NOW
 
 
@@ -100,6 +101,7 @@ def test_rss_ingest_clips_excerpt_and_clusters_different_sources(stack):
     assert len(rows[0]["body"]) == 600
     assert len(rows[1]["body"]) == 600
     assert rows[1]["lang_detected"] == "en"
+    assert db.one("SELECT COUNT(*) c FROM embedding_queue WHERE item_id IN (?,?)", (rows[0]["id"], rows[1]["id"]))["c"] == 2
 
 
 def test_rss_same_source_similar_item_uses_dup_of_not_new_cluster(stack):
@@ -235,3 +237,33 @@ def test_legacy_civilge_items_are_not_ranked_as_x(stack):
     assert civilge["source_name"] == "Civil.ge"
     assert civilge["url"] == "https://civil.ge/archives/1"
     assert xpost["platform"] == "x"
+
+
+
+def test_multilingual_embedding_cosine_and_cluster_merge(stack):
+    db, ing = stack["db"], stack["ingestor"]
+    assert cosine_similarity([1.0, 0.0], [1.0, 0.0]) == 1.0
+    assert cosine_similarity([1.0, 0.0], [0.0, 1.0]) == 0.0
+    ids = []
+    for slug, lang in (("embed-ka", "ka"), ("embed-en", "en")):
+        db.execute(
+            "INSERT INTO sources(platform,external_id,kind,poll_interval_s,slug,name,feed_url,lang,rights) "
+            "VALUES('rss',?,'feed',900,?,?,?,?,'excerpt')",
+            (slug, slug, slug, f"https://{slug}.example/feed", lang),
+        )
+        ids.append(db.one("SELECT id FROM sources WHERE slug=?", (slug,))["id"])
+    item_ids = []
+    for slug, source_id, lang in (("embed-ka", ids[0], "ka"), ("embed-en", ids[1], "en")):
+        ing.ingest([RawItem(
+            platform="rss", external_id=f"{slug}:1", url=f"https://{slug}.example/story",
+            type="post", published_at=NOW - 300, title=f"{slug} multilingual story",
+            body="Short source excerpt.", source_id=source_id, source_lang=lang, lang=lang,
+        )], now=NOW)
+        item_ids.append(db.one("SELECT id FROM items WHERE external_id=?", (f"{slug}:1",))["id"])
+    before = db.query("SELECT cluster_id FROM items WHERE id IN (?,?)", item_ids)
+    assert before[0]["cluster_id"] != before[1]["cluster_id"]
+    target = merge_story_clusters(db, item_ids[1], item_ids[0], now=NOW)
+    after = db.query("SELECT cluster_id FROM items WHERE id IN (?,?)", item_ids)
+    assert target is not None
+    assert after[0]["cluster_id"] == after[1]["cluster_id"] == target
+    assert db.one("SELECT source_count FROM clusters WHERE id=?", (target,))["source_count"] == 2
