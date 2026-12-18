@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from app.models import RawItem
 from tests.conftest import NOW, add_item, add_snap
 
 
@@ -215,3 +216,25 @@ def test_internal_refresh_requires_configured_shared_secret(cfg):
     response = client.post("/internal/refresh", headers={"X-PulseFeed-Secret": "test-secret"})
     assert response.status_code == 202
     assert response.json()["status"] in {"accepted", "already_running"}
+
+
+
+def test_feed_language_and_topic_query_aliases(client):
+    svc = client.app.state.svc
+    svc.db.execute(
+        "INSERT INTO sources(platform,external_id,kind,poll_interval_s,slug,name,feed_url,lang,reliability,rights) "
+        "VALUES('rss','alias-test','feed',900,'alias-test','Alias Test','https://alias.example/feed','en',0.9,'excerpt')"
+    )
+    source_id = svc.db.one("SELECT id FROM sources WHERE slug='alias-test'")["id"]
+    svc.ingestor.ingest([RawItem(
+        platform="rss", external_id="alias-test:1", url="https://alias.example/story",
+        type="post", published_at=NOW - 300, title="English news headline",
+        body="A short English news summary for query filtering.",
+        source_id=source_id, source_lang="en", lang="en", genre="news",
+    )], now=NOW)
+    boards = svc.ranker.run_multilingual_once(now=NOW)
+    svc.hub.publish(boards.hot, boards.day, boards.provisional, boards.latest)
+    response = client.get("/api/feed?language=en&topic=news&board=latest")
+    assert response.status_code == 200
+    assert len(response.json()["items"]) == 1
+    assert response.json()["items"][0]["lang"] == "en"
