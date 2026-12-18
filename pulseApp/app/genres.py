@@ -48,7 +48,7 @@ def genre_for_rss(title: str | None, body: str | None) -> str:
     keywords = {
         "tech": (
             "technology", "artificial intelligence", "cybersecurity", "software", "startup",
-            "ტექნოლოგ", "ხელოვნური ინტელექტ", "კიბერუსაფრთხ", "პროგრამ", "აპლიკაცი", "სტარტაპ",
+            "ტექნოლოგ", "ხელოვნური ინტელექტ", "კიბერუსაფრთხ", "პროგრამულ", "აპლიკაცი", "სტარტაპ",
             "технолог", "искусственн", "кибербезопас", "программ",
         ),
         "science": (
