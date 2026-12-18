@@ -19,11 +19,33 @@ CREATE TABLE IF NOT EXISTS sources (
   active INTEGER NOT NULL DEFAULT 1,
   last_polled INTEGER NOT NULL DEFAULT 0,
   etag TEXT,
+  slug TEXT,
+  name TEXT,
+  feed_url TEXT,
+  lang TEXT,
+  reliability REAL NOT NULL DEFAULT 0.7,
+  rights TEXT NOT NULL DEFAULT 'excerpt' CHECK (rights IN ('full_ok','excerpt','summary_only')),
+  enabled INTEGER NOT NULL DEFAULT 1,
+  last_modified TEXT,
+  last_fetch_at INTEGER,
+  error_count INTEGER NOT NULL DEFAULT 0,
   UNIQUE (platform, external_id)
+);
+
+CREATE TABLE IF NOT EXISTS clusters (
+  id INTEGER PRIMARY KEY,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  score REAL NOT NULL DEFAULT 0,
+  primary_item_id INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS items (
   id INTEGER PRIMARY KEY,
+  source_id INTEGER REFERENCES sources(id),
+  lang_detected TEXT,
+  fetched_at INTEGER,
+  cluster_id INTEGER REFERENCES clusters(id),
   platform TEXT NOT NULL,
   external_id TEXT NOT NULL,
   url TEXT NOT NULL,
@@ -83,6 +105,30 @@ CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS fetch_log (
+  id INTEGER PRIMARY KEY,
+  source_id INTEGER REFERENCES sources(id),
+  started_at INTEGER NOT NULL,
+  finished_at INTEGER,
+  status TEXT NOT NULL,
+  http_status INTEGER,
+  error TEXT,
+  items_seen INTEGER NOT NULL DEFAULT 0,
+  items_new INTEGER NOT NULL DEFAULT 0,
+  etag TEXT,
+  last_modified TEXT
+);
+
+CREATE INDEX IF NOT EXISTS ix_fetch_log_source_time ON fetch_log(source_id, started_at);
+
+CREATE TABLE IF NOT EXISTS quota_usage (
+  service TEXT NOT NULL,
+  usage_date TEXT NOT NULL,
+  units INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(service, usage_date)
+) WITHOUT ROWID;
 """
 
 
@@ -102,18 +148,91 @@ class DB:
         self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=30)
         self.conn.row_factory = sqlite3.Row
         with self.lock:
+            self.conn.execute("PRAGMA foreign_keys=ON")
             self.conn.execute("PRAGMA journal_mode=WAL")
             self.conn.execute("PRAGMA synchronous=NORMAL")
             self.conn.execute("PRAGMA busy_timeout=30000")
             self.conn.executescript(SCHEMA)
+            source_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(sources)")}
+            source_additions = {
+                "slug": "TEXT", "name": "TEXT", "feed_url": "TEXT", "lang": "TEXT",
+                "reliability": "REAL NOT NULL DEFAULT 0.7",
+                "rights": "TEXT NOT NULL DEFAULT 'excerpt'",
+                "enabled": "INTEGER NOT NULL DEFAULT 1", "last_modified": "TEXT",
+                "last_fetch_at": "INTEGER", "error_count": "INTEGER NOT NULL DEFAULT 0",
+            }
+            for name, declaration in source_additions.items():
+                if name not in source_cols:
+                    self.conn.execute(f"ALTER TABLE sources ADD COLUMN {name} {declaration}")
+            self.conn.execute(
+                "UPDATE sources SET slug=COALESCE(slug, platform || ':' || external_id), "
+                "name=COALESCE(name, external_id), enabled=active"
+            )
+
             cols = {r[1] for r in self.conn.execute("PRAGMA table_info(items)")}
-            if "genre" not in cols:      # ძველი ბაზის მიგრაცია
-                self.conn.execute("ALTER TABLE items ADD COLUMN genre TEXT")
-            if "hls_url" not in cols:
-                self.conn.execute("ALTER TABLE items ADD COLUMN hls_url TEXT")
-            if "canonical_url" not in cols:
-                self.conn.execute("ALTER TABLE items ADD COLUMN canonical_url TEXT")
+            additions = {"genre": "TEXT", "hls_url": "TEXT", "canonical_url": "TEXT",
+                         "source_id": "INTEGER", "lang_detected": "TEXT", "fetched_at": "INTEGER",
+                         "cluster_id": "INTEGER"}
+            for name, declaration in additions.items():
+                if name not in cols:
+                    self.conn.execute(f"ALTER TABLE items ADD COLUMN {name} {declaration}")
+            # Upgrade pre-multilingual databases: ALTER TABLE cannot add REFERENCES constraints.
+            fk_cols = {r[3] for r in self.conn.execute("PRAGMA foreign_key_list(items)")}
+            if not {"source_id", "cluster_id"} <= fk_cols:
+                for index_name in ("ix_items_first_seen", "ix_items_published", "ix_items_dup",
+                                   "ix_items_canonical", "ix_items_source_ext", "ix_items_cluster"):
+                    self.conn.execute(f"DROP INDEX IF EXISTS {index_name}")
+                self.conn.execute("ALTER TABLE items RENAME TO items_legacy_migration")
+                self.conn.execute("""
+                    CREATE TABLE items (
+                      id INTEGER PRIMARY KEY,
+                      source_id INTEGER REFERENCES sources(id),
+                      lang_detected TEXT,
+                      fetched_at INTEGER,
+                      cluster_id INTEGER REFERENCES clusters(id),
+                      platform TEXT NOT NULL,
+                      external_id TEXT NOT NULL,
+                      url TEXT NOT NULL,
+                      canonical_url TEXT,
+                      author TEXT,
+                      author_url TEXT,
+                      venue TEXT,
+                      type TEXT NOT NULL,
+                      title TEXT,
+                      body TEXT,
+                      lang TEXT,
+                      genre TEXT,
+                      thumb_url TEXT,
+                      embed_url TEXT,
+                      hls_url TEXT,
+                      published_at INTEGER NOT NULL,
+                      first_seen_at INTEGER NOT NULL,
+                      content_hash INTEGER,
+                      dup_of INTEGER,
+                      is_nsfw INTEGER NOT NULL DEFAULT 0,
+                      UNIQUE (platform, external_id)
+                    )
+                """)
+                self.conn.execute("""
+                    INSERT INTO items (
+                      id, source_id, lang_detected, fetched_at, cluster_id, platform, external_id, url,
+                      canonical_url, author, author_url, venue, type, title, body, lang, genre, thumb_url,
+                      embed_url, hls_url, published_at, first_seen_at, content_hash, dup_of, is_nsfw
+                    )
+                    SELECT
+                      id, source_id, lang_detected, fetched_at, cluster_id, platform, external_id, url,
+                      canonical_url, author, author_url, venue, type, title, body, lang, genre, thumb_url,
+                      embed_url, hls_url, published_at, first_seen_at, content_hash, dup_of, is_nsfw
+                    FROM items_legacy_migration
+                """)
+                self.conn.execute("DROP TABLE items_legacy_migration")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_first_seen ON items (first_seen_at)")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_published ON items (published_at)")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_dup ON items (dup_of)")
             self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_canonical ON items (canonical_url)")
+            self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ix_items_source_ext ON items(source_id, external_id) WHERE source_id IS NOT NULL")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS ix_items_cluster ON items(cluster_id)")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS ix_fetch_log_source_time ON fetch_log(source_id, started_at)")
             # Fold previously collected Civil.ge rows into the unified X platform without losing IDs or snapshots.
             self.conn.execute(
                 "UPDATE items SET platform='x', external_id='civilge:' || external_id WHERE platform='civilge'"
