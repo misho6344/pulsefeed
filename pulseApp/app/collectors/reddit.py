@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from ..http import RATE, FetchError, fetch_with_policy
 from ..genres import genre_for_subreddit
-from ..models import RawItem, guess_lang
+from ..models import RawItem, guess_content_lang, guess_lang
 from .base import BaseCollector
 
 log = logging.getLogger("pulsefeed.reddit")
@@ -297,7 +297,7 @@ def parse_archive_posts(payload: dict) -> list[RawItem]:
             body=body,
             author=f"u/{author}" if has_author else None,
             author_url=f"https://www.reddit.com/user/{author}" if has_author else None,
-            lang=guess_lang(" ".join(part for part in (title, body) if part)),
+            lang=guess_content_lang(title, body),
             genre=genre_for_subreddit(subreddit),
             venue=f"r/{subreddit}" if subreddit else None,
             thumb_url=(
