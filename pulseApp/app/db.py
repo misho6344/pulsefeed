@@ -198,6 +198,7 @@ class DB:
             source_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(sources)")}
             source_additions = {
                 "slug": "TEXT", "name": "TEXT", "feed_url": "TEXT", "lang": "TEXT",
+                "interval_s": "INTEGER NOT NULL DEFAULT 900",
                 "reliability": "REAL NOT NULL DEFAULT 0.7",
                 "rights": "TEXT NOT NULL DEFAULT 'excerpt'",
                 "enabled": "INTEGER NOT NULL DEFAULT 1", "last_modified": "TEXT",
