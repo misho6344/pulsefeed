@@ -115,7 +115,7 @@ class Services:
         now = now or int(time.time())
         cfg = self.cfg
         cut_snap = now - cfg.snapshot_retention_days * 86400
-        cut_item = now - cfg.retention_days * 86400
+        cut_item = now - 7 * 86400
         cut_x = now - cfg.x_max_age_days * 86400
         cut_rss = now - 7 * 86400
         cut_history = now - 30 * 86400
