@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+import math
 import time
 from dataclasses import dataclass, field
 
@@ -24,6 +25,7 @@ RATE_MIN_DT_S = 300
 class Boards:
     hot: list[dict] = field(default_factory=list)
     day: list[dict] = field(default_factory=list)
+    latest: list[dict] = field(default_factory=list)
     provisional: bool = False
 
 
@@ -43,6 +45,123 @@ class Ranker:
         self.metrics.gauge("board_size_hot", len(boards.hot))
         self.metrics.gauge("board_size_day", len(boards.day))
         return boards
+
+    # ------------------------------------------------------------------
+    def run_multilingual_once(self, now: int | None = None) -> Boards:
+        """Build the shared multilingual feed from all sources and story clusters."""
+        now = now or int(time.time())
+        legacy = self.run_once(now)
+        rows = self.db.query(
+            """
+            SELECT i.*, src.name AS source_name, src.lang AS source_lang,
+                   src.reliability AS source_reliability, src.rights AS source_rights,
+                   snap.e AS engagement, snap.views, snap.likes, snap.comments, snap.shares
+            FROM items i
+            LEFT JOIN sources src ON src.id=i.source_id
+            LEFT JOIN snapshots snap ON snap.item_id=i.id AND snap.taken_at=(
+                SELECT MAX(s2.taken_at) FROM snapshots s2 WHERE s2.item_id=i.id
+            )
+            WHERE i.published_at>=? AND i.is_nsfw=0
+            ORDER BY i.published_at DESC
+            """,
+            (now - 7 * 86400,),
+        )
+        by_source: dict[str, list[float]] = {}
+        for row in rows:
+            source_key = f"source:{row['source_id']}" if row["source_id"] is not None else f"platform:{row['platform']}"
+            engagement = float(row["engagement"] or 0)
+            if engagement > 0:
+                by_source.setdefault(source_key, []).append(engagement)
+        percentiles: dict[int, float] = {}
+        for row in rows:
+            source_key = f"source:{row['source_id']}" if row["source_id"] is not None else f"platform:{row['platform']}"
+            values = sorted(by_source.get(source_key, []))
+            engagement = float(row["engagement"] or 0)
+            percentiles[row["id"]] = (
+                sum(1 for value in values if value <= engagement) / len(values)
+                if engagement > 0 and values else 0.0
+            )
+
+        grouped: dict[object, list[tuple[object, float]]] = {}
+        duplicate_roots = {int(row["dup_of"]) for row in rows if row["dup_of"] is not None}
+        for row in rows:
+            if row["cluster_id"] is not None:
+                key = ("cluster", int(row["cluster_id"]))
+            elif row["dup_of"] is not None:
+                key = ("duplicate", int(row["dup_of"]))
+            elif int(row["id"]) in duplicate_roots:
+                key = ("duplicate", int(row["id"]))
+            else:
+                key = ("item", int(row["id"]))
+            age_s = max(0, now - int(row["published_at"]))
+            age_h = age_s / 3600.0
+            decay = 0.5 ** (age_h / 12.0)
+            freshness = max(0.0, 1.0 - age_s / (7 * 86400.0))
+            reliability = row["source_reliability"]
+            if reliability is None:
+                reliability = {"youtube": 0.70, "reddit": 0.60, "x": 0.65,
+                               "instagram": 0.55}.get(row["platform"], 0.70)
+            genre = row["genre"] or "other"
+            topic = 1.0 if genre == "news" else 0.9 if genre in {"tech", "science", "education"} else 0.75
+            score = decay * (
+                0.35 * percentiles.get(row["id"], 0.0)
+                + 0.30 * freshness
+                + 0.20 * max(0.0, min(1.0, float(reliability)))
+                + 0.15 * topic
+            )
+            grouped.setdefault(key, []).append((row, score))
+
+        cards: list[dict] = []
+        for key, members in grouped.items():
+            representative, max_score = max(members, key=lambda pair: pair[1])
+            source_map: dict[str, dict] = {}
+            for item, _score in members:
+                source_key = (f"id:{item['source_id']}" if item["source_id"] is not None
+                              else f"{item['platform']}:{item['venue'] or item['author'] or item['id']}")
+                source_map.setdefault(source_key, {
+                    "name": item["source_name"] or item["venue"] or item["platform"],
+                    "lang": item["lang_detected"] or item["source_lang"] or item["lang"],
+                    "url": item["url"],
+                    "rights": item["source_rights"] or "full_ok",
+                })
+            cluster_bonus = 0.08 * math.log2(1 + len(source_map))
+            card_score = max_score + cluster_bonus
+            rights = representative["source_rights"] or "full_ok"
+            body_limit = 600 if rights == "excerpt" else 280 if rights == "summary_only" else 12000
+            body = (representative["body"] or "")[:body_limit] or None
+            cards.append({
+                "id": representative["id"],
+                "cluster_id": representative["cluster_id"],
+                "platform": representative["platform"],
+                "type": representative["type"],
+                "url": representative["url"],
+                "title": representative["title"],
+                "body": body,
+                "author": representative["author"],
+                "author_url": representative["author_url"],
+                "venue": representative["source_name"] or representative["venue"],
+                "source_name": representative["source_name"] or representative["venue"] or representative["platform"],
+                "lang": representative["lang_detected"] or representative["source_lang"] or representative["lang"],
+                "genre": representative["genre"] or "other",
+                "thumb_url": representative["thumb_url"],
+                "embed_url": representative["embed_url"],
+                "hls_url": representative["hls_url"],
+                "published_at": max(int(item["published_at"]) for item, _ in members),
+                "first_seen_at": representative["first_seen_at"],
+                "stats": {"views": representative["views"], "likes": representative["likes"],
+                          "comments": representative["comments"], "shares": representative["shares"]},
+                "rate": None,
+                "score": round(card_score, 6),
+                "also": [{"platform": item["platform"], "url": item["url"]}
+                         for item, _ in members if item["id"] != representative["id"]],
+                "sources": list(source_map.values()),
+                "source_count": len(source_map),
+                "provisional": False,
+            })
+        hot = sorted((card for card in cards if card["published_at"] >= now - 72 * 3600),
+                     key=lambda card: card["score"], reverse=True)[:self.cfg.board_size]
+        latest = sorted(cards, key=lambda card: card["published_at"], reverse=True)[:self.cfg.board_size]
+        return Boards(hot=hot, day=legacy.day, latest=latest, provisional=legacy.provisional)
 
     # ------------------------------------------------------------------
     def _advance_states(self, now: int) -> None:
