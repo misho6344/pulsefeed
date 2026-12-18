@@ -27,3 +27,14 @@ jobs:
             --request POST "${PULSEFEED_URL%/}/internal/refresh" \
             --header "X-PulseFeed-Secret: $PULSEFEED_REFRESH_SECRET" \
             --header "Accept: application/json"
+
+      - name: Trigger optional multilingual embedding batch
+        if: ${{ secrets.PULSEFEED_EMBEDDINGS_ENABLED == 'true' }}
+        env:
+          PULSEFEED_URL: ${{ secrets.PULSEFEED_URL }}
+          PULSEFEED_REFRESH_SECRET: ${{ secrets.PULSEFEED_REFRESH_SECRET }}
+        run: |
+          curl --fail-with-body --silent --show-error --max-time 25 \
+            --request POST "${PULSEFEED_URL%/}/internal/embeddings" \
+            --header "X-PulseFeed-Secret: $PULSEFEED_REFRESH_SECRET" \
+            --header "Accept: application/json"
