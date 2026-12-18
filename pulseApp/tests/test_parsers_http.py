@@ -201,6 +201,16 @@ def test_safe_url():
         assert safe_url(bad) is None
 
 
+def test_youtube_georgia_search_uses_separate_georgian_queries():
+    from app.collectors.youtube import GEORGIA_SEARCH_QUERIES
+
+    assert "ქართული" in GEORGIA_SEARCH_QUERIES
+    assert "ქართული მუსიკა" in GEORGIA_SEARCH_QUERIES
+    assert "ქართული სპორტი" in GEORGIA_SEARCH_QUERIES
+    assert len(GEORGIA_SEARCH_QUERIES) >= 5
+    assert all("|" not in query for query in GEORGIA_SEARCH_QUERIES)
+
+
 def test_guess_lang():
     assert guess_lang("საქართველოს ნაკრები გავიდა ფინალში") == "ka"
     assert guess_lang("Привет мир, как дела") == "ru"

@@ -28,6 +28,34 @@ def test_unchanged_stats_not_written_until_gap_passes(stack):
     assert db.one("SELECT COUNT(*) c FROM snapshots")["c"] == 2
 
 
+def test_youtube_georgian_title_is_not_overridden_by_english_description(stack):
+    ing, db = stack["ingestor"], stack["db"]
+    item = raw(
+        "mixed-georgian",
+        title="ქართული ვიდეო საქართველოს შესახებ",
+        body=("This is a long English description with many words. " * 25),
+        lang="en",
+    )
+    ing.ingest([item], now=NOW)
+    row = db.one("SELECT lang, lang_detected FROM items WHERE external_id='mixed-georgian'")
+    assert row["lang_detected"] == "ka"
+    assert row["lang"] == "ka"
+
+
+def test_youtube_audio_language_is_used_when_title_is_latin(stack):
+    ing, db = stack["ingestor"], stack["db"]
+    item = raw(
+        "audio-ka",
+        title="A new video from the channel",
+        body="A short English description with enough words to be detected as English.",
+        lang="ka-GE",
+    )
+    ing.ingest([item], now=NOW)
+    row = db.one("SELECT lang, lang_detected FROM items WHERE external_id='audio-ka'")
+    assert row["lang_detected"] == "ka"
+    assert row["lang"] == "ka"
+
+
 def test_cross_platform_story_is_clustered_not_marked_dup_of(stack):
     ing, db = stack["ingestor"], stack["db"]
     title = "Scientists discover a new species of deep sea octopus near the Pacific ridge"

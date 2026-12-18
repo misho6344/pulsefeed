@@ -11,7 +11,7 @@
       views: "ნახვა", likes: "მოწონება", comments: "კომენტარი", perHour: "/სთ", also: "ასევე", readStory: "სტატიის წაკითხვა", sources: "წყაროები",
       newer: "ახალი განახლებები — ჩვენება", warming: "ვაგროვებთ პირველ მონაცემებს — რეიტინგი რამდენიმე წუთში დაიხვეწება.",
       emptyTitle: "ჯერ ცარიელია", emptyBody: "პირველი კადრები ~5 წუთში გამოჩნდება. თუ ცარიელი დარჩა, გადაამოწმე .env (YT_API_KEY) და ტერმინალის ლოგი.",
-      play: "ვიდეოს ჩართვა", viewPost: "პოსტის ნახვა", close: "დახურვა", loadingPost: "კონტენტი იტვირთება…", noArchivedText: "ტექსტი არქივში არ არის შენახული.", openReddit: "Reddit-ზე გახსნა", justNow: "ახლა", m: "წთ", h: "სთ", d: "დღე", ago: "წინ", error: "კავშირის შეცდომა", videoUnavailable: "ვიდეო ვერ ჩაიტვირთა",
+      play: "ვიდეოს ჩართვა", viewPost: "პოსტის ნახვა", close: "დახურვა", loadingPost: "კონტენტი იტვირთება…", noArchivedText: "ტექსტი არქივში არ არის შენახული.", openReddit: "Reddit-ზე გახსნა", openYoutube: "YouTube-ზე ნახვა", justNow: "ახლა", m: "წთ", h: "სთ", d: "დღე", ago: "წინ", error: "კავშირის შეცდომა", videoUnavailable: "ვიდეო ვერ ჩაიტვირთა",
     },
     en: {
       allGenres: "All genres", noLang: "No language", g_news: "News", g_sports: "Sports", g_music: "Music", g_gaming: "Gaming", g_entertainment: "Entertainment", g_comedy: "Comedy", g_tech: "Tech", g_science: "Science", g_business: "Business", g_education: "Education", g_lifestyle: "Lifestyle", g_animals: "Animals", g_other: "Other",
@@ -22,7 +22,7 @@
       views: "views", likes: "likes", comments: "comments", perHour: "/h", also: "also", readStory: "Read story", sources: "Sources",
       newer: "New updates — show", warming: "Collecting first data — ranking will sharpen in a few minutes.",
       emptyTitle: "Nothing here yet", emptyBody: "First data appears in ~5 minutes. If it stays empty, check .env (YT_API_KEY) and the terminal log.",
-      play: "Play video", viewPost: "View post", close: "Close", loadingPost: "Loading content…", noArchivedText: "No text was available in the archive.", openReddit: "Open on Reddit", justNow: "now", m: "m", h: "h", d: "d", ago: "ago", error: "Connection error", videoUnavailable: "Video could not be loaded",
+      play: "Play video", viewPost: "View post", close: "Close", loadingPost: "Loading content…", noArchivedText: "No text was available in the archive.", openReddit: "Open on Reddit", openYoutube: "Watch on YouTube", justNow: "now", m: "m", h: "h", d: "d", ago: "ago", error: "Connection error", videoUnavailable: "Video could not be loaded",
     },
   };
   var lang = (navigator.language || "en").toLowerCase().indexOf("ka") === 0 ? "ka" : "en";
@@ -447,6 +447,14 @@
         activeMediaStop = function () { player.frame.src = "about:blank"; player.element.remove(); };
       }, { once: true });
       content.appendChild(play);
+    }
+    var videoUrl = detail.platform === "youtube" ? safeHref(detail.url) : null;
+    if (videoUrl) {
+      var source = el("a", "post-detail-source", T.openYoutube);
+      source.href = videoUrl;
+      source.target = "_blank";
+      source.rel = "noopener noreferrer";
+      content.appendChild(source);
     }
   }
 

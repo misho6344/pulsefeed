@@ -96,8 +96,20 @@ class Ingestor:
         body = _clip(it.body, body_limit)
         author = _clip(it.author, 100)
         genre = it.genre if it.genre in GENRES else None
-        lang_detected = guess_lang(f"{title or ''} {body or ''}")
         source_lang = it.source_lang or (source["lang"] if source else None)
+        if it.platform == "youtube":
+            title_lang = guess_lang(title)
+            audio_lang = (it.lang or "").split("-", 1)[0].lower()
+            if title_lang == "ka":
+                lang_detected = "ka"
+            elif audio_lang in {"ka", "ru", "en"}:
+                lang_detected = audio_lang
+            elif title_lang in {"ka", "ru", "en"}:
+                lang_detected = title_lang
+            else:
+                lang_detected = guess_lang(body)
+        else:
+            lang_detected = guess_lang(f"{title or ''} {body or ''}")
         if it.source_id and lang_detected not in {"ka", "ru", "en"}:
             lang_detected = None
         lang = lang_detected or source_lang or it.lang

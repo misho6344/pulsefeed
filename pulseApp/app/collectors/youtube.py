@@ -17,7 +17,15 @@ log = logging.getLogger("pulsefeed.youtube")
 
 API = "https://www.googleapis.com/youtube/v3/videos"
 SEARCH_API = "https://www.googleapis.com/youtube/v3/search"
-GEORGIA_SEARCH_QUERY = "საქართველო|ქართული|თბილისი|ბათუმი|Georgian"
+GEORGIA_SEARCH_QUERIES = (
+    "ქართული",
+    "ქართული მუსიკა",
+    "ქართული სპორტი",
+    "ქართული ახალი ამბები",
+    "საქართველო",
+    "თბილისი",
+    "ბათუმი",
+)
 SEARCH_DAILY_LIMIT = 80  # search.list-ის ცალკე დღიური ლიმიტიდან 20-ს ვიტოვებთ რეზერვად
 RATE_KEY = "youtube"
 
@@ -150,6 +158,7 @@ class YouTubeCollector(BaseCollector):
         self._next_refresh = time.time() + 45      # პირველი discovery ჯერ ივსება
         self._next_category = time.time() + 20
         self._next_georgia_search = time.time() + 15
+        self._georgia_query_index = 0
         self._unsupported: dict[tuple[str, str], float] = {}   # (კატეგორია, რეგიონი) → სანამ არ ვცდით ხელახლა
         RATE.configure(RATE_KEY, 0.25)
 
@@ -202,11 +211,13 @@ class YouTubeCollector(BaseCollector):
         if not self.quota.spend_search():
             self.status.note = "ქართული ძიების დღიური ლიმიტი ამოწურულია"
             return 0
+        query = GEORGIA_SEARCH_QUERIES[self._georgia_query_index % len(GEORGIA_SEARCH_QUERIES)]
+        self._georgia_query_index += 1
         params = {
-            "part": "snippet", "type": "video", "q": GEORGIA_SEARCH_QUERY,
-            "regionCode": "GE", "relevanceLanguage": "ka", "order": "viewCount",
+            "part": "snippet", "type": "video", "q": query,
+            "regionCode": "GE", "relevanceLanguage": "ka", "order": "date",
             "publishedAfter": datetime.fromtimestamp(time.time() - 7 * 86400, timezone.utc).isoformat().replace("+00:00", "Z"),
-            "maxResults": 50, "safeSearch": "moderate", "videoEmbeddable": "true", "key": self.svc.cfg.yt_api_key,
+            "maxResults": 50, "safeSearch": "moderate", "key": self.svc.cfg.yt_api_key,
         }
         try:
             resp = await fetch_with_policy(
@@ -228,11 +239,22 @@ class YouTubeCollector(BaseCollector):
             if items is None:
                 return 0
             for item in items:
-                item.lang = item.lang or guess_lang(f"{item.title or ''} {item.body or ''}")
+                title_lang = guess_lang(item.title)
+                if title_lang == "ka":
+                    item.lang = "ka"
+                elif not item.lang:
+                    item.lang = title_lang or guess_lang(item.body)
                 item.venue = "საქართველო · YouTube ძიება"
             await self._ingest(items)
             self.mark(True)
-            log.info("youtube: Georgia search discovered %d videos", len(items))
+            georgian_titles = sum(1 for item in items if guess_lang(item.title) == "ka")
+            explicit_georgian_audio = sum(
+                1 for item in items if (item.lang or "").split("-", 1)[0].lower() == "ka"
+            )
+            log.info(
+                "youtube: Georgia search q=%r discovered=%d Georgian_titles=%d Georgian_audio=%d",
+                query, len(items), georgian_titles, explicit_georgian_audio,
+            )
             return len(items)
         except FetchError as exc:
             self.mark(False, str(exc))
