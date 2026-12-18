@@ -55,7 +55,7 @@ def test_news_rss_is_included_in_unified_x_filter(client):
     svc = client.app.state.svc
     svc.hub.entries["hot"] = [{
         "id": 987, "platform": "rss", "type": "post", "lang": "ka",
-        "sources": [], "genre": "news",
+        "sources": [], "genre": "news", "provisional": False,
     }]
     response = client.get("/api/v1/feed?platforms=x")
     assert response.status_code == 200
