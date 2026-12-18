@@ -126,12 +126,22 @@ class EmbeddingWorker:
                     (item_id, cfg.embedding_model, len(vector), json.dumps(vector), int(time.time())),
                 )
                 candidates = self.svc.db.query(
-                    "SELECT e.item_id,e.vector_json FROM item_embeddings e "
-                    "JOIN items i ON i.id=e.item_id WHERE e.model=? AND e.item_id<>?",
+                    "SELECT e.item_id,e.vector_json,i.source_id,i.platform,i.lang_detected,i.lang "
+                    "FROM item_embeddings e JOIN items i ON i.id=e.item_id "
+                    "WHERE e.model=? AND e.item_id<>?",
                     (cfg.embedding_model, item_id),
                 )
                 best_id, best_similarity = None, SIMILARITY_THRESHOLD
                 for candidate in candidates:
+                    same_source = (
+                        candidate["source_id"] == row["source_id"]
+                        if row["source_id"] is not None or candidate["source_id"] is not None
+                        else candidate["platform"] == row["platform"]
+                    )
+                    if same_source:
+                        continue
+                    if (candidate["lang_detected"] or candidate["lang"]) not in {"ka", "ru", "en"}:
+                        continue
                     similarity = cosine_similarity(vector, json.loads(candidate["vector_json"]))
                     if similarity >= best_similarity:
                         best_id, best_similarity = int(candidate["item_id"]), similarity
