@@ -175,6 +175,12 @@ class RSSCollector(BaseCollector):
         self._next_poll = 0
         self.tick_s = min(30.0, max(5.0, float(self.source["interval_s"])))
 
+    def _fetch_netgazeti(self, headers: dict):
+        from curl_cffi import requests
+        return requests.get(
+            self.source["feed_url"], headers=headers, timeout=20, impersonate="chrome"
+        )
+
     async def cycle(self) -> int:
         now = int(time.time())
         if now < self._next_poll:
@@ -191,7 +197,10 @@ class RSSCollector(BaseCollector):
         http_status = None
         try:
             self.count_request("started")
-            response = await self.svc.client.get(self.source["feed_url"], headers=headers, timeout=20.0)
+            if self.source["slug"] == "netgazeti-ka":
+                response = await asyncio.to_thread(self._fetch_netgazeti, headers)
+            else:
+                response = await self.svc.client.get(self.source["feed_url"], headers=headers, timeout=20.0)
             http_status = response.status_code
             if response.status_code == 304:
                 self.svc.db.execute(
@@ -229,7 +238,7 @@ class RSSCollector(BaseCollector):
             return len(items)
         except asyncio.CancelledError:
             raise
-        except (httpx.HTTPError, ET.ParseError, ValueError, TypeError) as exc:
+        except Exception as exc:
             finished = int(time.time())
             message = f"{type(exc).__name__}: {exc}"[:500]
             self.svc.db.execute(
