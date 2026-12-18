@@ -77,6 +77,10 @@ def test_youtube_georgia_search_discovers_and_hydrates_targeted_videos(cfg):
     assert search["regionCode"] == "GE" and search["relevanceLanguage"] == "ka"
     assert search["order"] == "viewCount" and search["type"] == "video"
     assert search["q"] == "ქართული"
+    from app.collectors.youtube import GEORGIA_SEARCH_QUERIES
+    assert len(GEORGIA_SEARCH_QUERIES) >= 25
+    assert "ქართული ფეხბურთი" in GEORGIA_SEARCH_QUERIES
+    assert "ქართული პოდკასტი" in GEORGIA_SEARCH_QUERIES
     assert "videoEmbeddable" not in search
     assert search["maxResults"] == "50"
     assert calls[1][0] == "/youtube/v3/videos" and calls[1][1]["id"] == "abc123XYZ_-"
