@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import logging
 import os
@@ -46,7 +47,7 @@ class SecurityHeaders:
             await self.app(scope, receive, send)
             return
 
-        is_static = not scope["path"].startswith(("/api/", "/metrics", "/healthz"))
+        is_static = not scope["path"].startswith(("/api/", "/internal/", "/metrics", "/healthz"))
 
         async def wrapped(message):
             if message["type"] == "http.response.start":
@@ -89,6 +90,7 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
     app = FastAPI(title="PulseFeed", version="1.0", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.svc = svc
     app.state.probe = None
+    app.state.refresh_task = None
     app.add_middleware(SecurityHeaders)
 
     async def rate_limit(request: Request) -> None:
@@ -116,10 +118,11 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
         return svc.metrics.render()
 
     # ------------------------------------------------------------------
+    @app.get("/api/feed", dependencies=[Depends(rate_limit)])
     @app.get("/api/v1/feed", dependencies=[Depends(rate_limit)])
     async def feed(
         response: Response,
-        board: Literal["hot", "day"] = "hot",
+        board: Literal["hot", "day", "latest"] = "hot",
         platforms: str | None = Query(None, max_length=100),
         itype: Literal["video", "photo", "post", "text"] | None = Query(None, alias="type"),
         lang: str | None = Query(None, max_length=8),
@@ -143,11 +146,32 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
             "provisional": board == "hot" and any(e["provisional"] for e in lst[:cfg.page_size]),
         }
 
+    @app.post("/internal/refresh")
+    async def internal_refresh(request: Request):
+        if not cfg.refresh_secret:
+            raise HTTPException(503, "scheduled refresh is not configured")
+        supplied = request.headers.get("x-pulsefeed-secret", "")
+        if not hmac.compare_digest(supplied, cfg.refresh_secret):
+            raise HTTPException(401, "unauthorized")
+        current = app.state.refresh_task
+        if current is not None and not current.done():
+            return JSONResponse({"status": "already_running"}, status_code=202)
+        async def run_refresh():
+            try:
+                await svc.refresh_once()
+            except Exception:
+                log.exception("scheduled refresh failed")
+        app.state.refresh_task = asyncio.create_task(run_refresh(), name="scheduled-refresh")
+        return JSONResponse({"status": "accepted"}, status_code=202, headers={"Cache-Control": "no-store"})
+
     @app.get("/api/v1/item/{item_id}", dependencies=[Depends(rate_limit)])
     async def item(item_id: int, response: Response):
         def load():
             row = svc.db.one(
-                "SELECT i.*, sc.velocity, sc.score, sc.z FROM items i LEFT JOIN scores sc ON sc.item_id=i.id WHERE i.id=?",
+                "SELECT i.*, sc.velocity, sc.score, sc.z, src.name AS source_name, "
+                "src.lang AS source_lang, COALESCE(src.rights,'full_ok') AS rights "
+                "FROM items i LEFT JOIN scores sc ON sc.item_id=i.id "
+                "LEFT JOIN sources src ON src.id=i.source_id WHERE i.id=?",
                 (item_id,),
             )
             if not row:
@@ -156,12 +180,22 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
                 "SELECT taken_at, views, likes, comments, shares FROM snapshots WHERE item_id=? ORDER BY taken_at",
                 (item_id,),
             )
-            return row, snaps
+            related = svc.db.query(
+                "SELECT DISTINCT COALESCE(src.name, i.venue, i.platform) AS name, "
+                "COALESCE(i.lang_detected,src.lang,i.lang) AS lang, i.url, "
+                "COALESCE(src.rights,'full_ok') AS rights "
+                "FROM items i LEFT JOIN sources src ON src.id=i.source_id "
+                "WHERE (i.cluster_id=? AND ? IS NOT NULL) OR i.id=? OR i.dup_of=?",
+                (row["cluster_id"], row["cluster_id"], item_id, item_id),
+            )
+            return row, snaps, related
 
         found = await asyncio.to_thread(load)
         if not found:
             raise HTTPException(404, "not found")
-        row, snaps = found
+        row, snaps, related = found
+        body_limit = 600 if row["rights"] == "excerpt" else 280 if row["rights"] == "summary_only" else 12000
+        visible_body = (row["body"] or "")[:body_limit] or None
         step = max(1, len(snaps) // 120)
         series = [dict(s) for s in snaps[::step]]
         if snaps and series[-1]["taken_at"] != snaps[-1]["taken_at"]:
@@ -169,11 +203,13 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
         response.headers["Cache-Control"] = "public, max-age=10"
         return {
             "id": row["id"], "platform": row["platform"], "type": row["type"], "url": row["url"],
-            "title": row["title"], "body": row["body"], "author": row["author"], "author_url": row["author_url"],
+            "title": row["title"], "body": visible_body, "author": row["author"], "author_url": row["author_url"],
             "venue": row["venue"], "thumb_url": row["thumb_url"], "embed_url": row["embed_url"], "hls_url": row["hls_url"],
             "published_at": row["published_at"], "first_seen_at": row["first_seen_at"],
-            "duplicate_of": row["dup_of"], "velocity": row["velocity"], "score": row["score"],
-            "snapshots": series,
+            "duplicate_of": row["dup_of"], "cluster_id": row["cluster_id"],
+            "source_name": row["source_name"] or row["venue"], "source_lang": row["source_lang"],
+            "rights": row["rights"], "sources": [dict(r) for r in related],
+            "velocity": row["velocity"], "score": row["score"], "snapshots": series,
         }
 
     @app.get("/api/v1/platforms", dependencies=[Depends(rate_limit)])
