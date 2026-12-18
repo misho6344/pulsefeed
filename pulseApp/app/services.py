@@ -122,6 +122,11 @@ class Services:
             "(platform NOT IN ('x','civilge') AND first_seen_at < ?)))"
         )
         params = (cut_rss, cut_x, cut_item)
+        expired_live = (
+            "(i.source_id IS NOT NULL AND COALESCE(i.fetched_at,i.first_seen_at) < ?) OR "
+            "(i.source_id IS NULL AND ((i.platform IN ('x','civilge') AND i.first_seen_at < ?) OR "
+            "(i.platform NOT IN ('x','civilge') AND i.first_seen_at < ?)))"
+        )
         # Keep cluster snapshots and source links current before pruning their short-lived items.
         cluster_ids = [r["cluster_id"] for r in self.db.query(
             f"SELECT DISTINCT cluster_id FROM items WHERE cluster_id IS NOT NULL AND {expired}", params
@@ -131,7 +136,7 @@ class Services:
                 f"SELECT i.id,i.title,i.body,i.canonical_url,i.url,i.lang_detected,i.lang,i.genre,i.thumb_url,"
                 f"i.published_at,i.source_id,i.platform,i.venue,i.author,s.name AS source_name,s.lang AS source_lang,"
                 f"s.rights AS source_rights FROM items i LEFT JOIN sources s ON s.id=i.source_id "
-                f"WHERE i.cluster_id=? AND NOT ({expired}) ORDER BY i.published_at DESC,i.id DESC",
+                f"WHERE i.cluster_id=? AND NOT ({expired_live}) ORDER BY i.published_at DESC,i.id DESC",
                 (cluster_id, *params),
             )
             if live:
