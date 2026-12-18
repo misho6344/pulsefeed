@@ -18,6 +18,8 @@ def test_multilingual_schema_has_source_and_item_metadata(tmp_path):
         assert db.one("SELECT name FROM sqlite_master WHERE type='table' AND name='clusters'")
         assert db.one("SELECT name FROM sqlite_master WHERE type='table' AND name='fetch_log'")
         assert db.one("SELECT name FROM sqlite_master WHERE type='table' AND name='quota_usage'")
+        assert db.one("SELECT name FROM sqlite_master WHERE type='table' AND name='embedding_queue'")
+        assert db.one("SELECT name FROM sqlite_master WHERE type='table' AND name='item_embeddings'")
     finally:
         db.close()
 
