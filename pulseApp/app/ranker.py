@@ -76,9 +76,7 @@ class Ranker:
             return f"platform:{row['platform']}"
 
         def is_legacy_civilge(row) -> bool:
-            return row["platform"] == "x" and (
-                row["venue"] == "Civil.ge RSS" or str(row["external_id"]).startswith("civilge:")
-            )
+            return row["venue"] == "Civil.ge RSS" or str(row["external_id"]).startswith("civilge:")
 
         by_source: dict[str, list[float]] = {}
         for row in rows:
