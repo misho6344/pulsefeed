@@ -33,43 +33,58 @@ def _pt_date(now: float | None = None) -> str:
 
 
 class Quota:
-    """დღიური ერთეულების მეთვალყურე; მდგომარეობა ბაზაშია, რესტარტი მას არ ანულებს."""
+    """Daily quota ledger stored in its own durable table; legacy meta keys remain mirrored."""
 
     def __init__(self, db, budget: int):
         self.db = db
         self.budget = budget
 
-    def _load(self, today: str) -> int:
-        if self.db.get_meta("yt_quota_date") != today:
-            self.db.set_meta("yt_quota_date", today)
-            self.db.set_meta("yt_quota_used", "0")
-            return 0
-        return int(self.db.get_meta("yt_quota_used", "0") or 0)
+    def _load(self, today: str, service: str = "youtube") -> int:
+        row = self.db.one(
+            "SELECT units FROM quota_usage WHERE service=? AND usage_date=?", (service, today)
+        )
+        if row:
+            return int(row["units"])
+        prefix = "yt_search_quota" if service == "youtube_search" else "yt_quota"
+        legacy_date = self.db.get_meta(f"{prefix}_date")
+        legacy_used = int(self.db.get_meta(f"{prefix}_used", "0") or 0) if legacy_date == today else 0
+        self._store(service, today, legacy_used)
+        return legacy_used
+
+    def _store(self, service: str, today: str, units: int) -> None:
+        now = int(time.time())
+        self.db.execute(
+            "INSERT INTO quota_usage(service,usage_date,units,updated_at) VALUES(?,?,?,?) "
+            "ON CONFLICT(service,usage_date) DO UPDATE SET units=excluded.units,updated_at=excluded.updated_at",
+            (service, today, units, now),
+        )
+        prefix = "yt_search_quota" if service == "youtube_search" else "yt_quota"
+        self.db.set_meta(f"{prefix}_date", today)
+        self.db.set_meta(f"{prefix}_used", str(units))
 
     def used(self, now: float | None = None) -> int:
         return self._load(_pt_date(now))
 
     def spend(self, units: int, now: float | None = None) -> bool:
-        used = self._load(_pt_date(now))
+        today = _pt_date(now)
+        used = self._load(today)
         if used + units > self.budget:
             return False
-        self.db.set_meta("yt_quota_used", str(used + units))
+        self._store("youtube", today, used + units)
         return True
 
     def exhaust(self, now: float | None = None) -> None:
-        self._load(_pt_date(now))
-        self.db.set_meta("yt_quota_used", str(self.budget))
+        today = _pt_date(now)
+        self._load(today)
+        self._store("youtube", today, self.budget)
 
     def spend_search(self, now: float | None = None) -> bool:
-        """search.list-ს YouTube-ის ცალკე 100-ზარიან დღიურ ლიმიტში ვაკონტროლებთ."""
+        """search.list has a separate 100-call daily allowance."""
         today = _pt_date(now)
-        if self.db.get_meta("yt_search_quota_date") != today:
-            self.db.set_meta("yt_search_quota_date", today)
-            self.db.set_meta("yt_search_quota_used", "0")
-        used = int(self.db.get_meta("yt_search_quota_used", "0") or 0)
+        used = self._load(today, "youtube_search")
         if used >= SEARCH_DAILY_LIMIT:
             return False
-        self.db.set_meta("yt_search_quota_used", str(used + 1))
+        self._store("youtube_search", today, used + 1)
         return True
 
 
