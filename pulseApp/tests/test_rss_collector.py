@@ -119,3 +119,36 @@ def test_rss_same_source_similar_item_uses_dup_of_not_new_cluster(stack):
     assert rows[0]["dup_of"] is None
     assert rows[1]["dup_of"] == rows[0]["id"]
     assert rows[1]["cluster_id"] is None
+
+
+
+def test_multilingual_ranker_returns_one_cluster_card_for_multiple_publishers(stack):
+    db, ing, ranker = stack["db"], stack["ingestor"], stack["ranker"]
+    source_ids = []
+    for slug, lang in (("source-a", "ka"), ("source-b", "en")):
+        db.execute(
+            "INSERT INTO sources(platform,external_id,kind,poll_interval_s,slug,name,feed_url,lang,reliability,rights) "
+            "VALUES('rss',?,'feed',900,?,?,?, ?,0.9,'excerpt')",
+            (slug, slug, slug, f"https://{slug}.example/feed", lang),
+        )
+        source_ids.append(db.one("SELECT id FROM sources WHERE slug=?", (slug,))["id"])
+    ing.ingest([RawItem(
+        platform="rss", external_id="source-a:1", url="https://shared.example/cluster/1",
+        canonical_url="https://shared.example/cluster/1", type="post", published_at=NOW - 3600,
+        title="ქართული სათაური მნიშვნელოვანი ამბავი", body="ქართული ტექსტი ამბის შესახებ.",
+        source_id=source_ids[0], source_lang="ka", lang="ka", venue="Source A", genre="news",
+    )], now=NOW)
+    ing.ingest([RawItem(
+        platform="rss", external_id="source-b:1", url="https://shared.example/cluster/1?utm_source=b",
+        canonical_url="https://shared.example/cluster/1", type="post", published_at=NOW - 1800,
+        title="English headline for the same developing story", body="English summary of the same story.",
+        source_id=source_ids[1], source_lang="en", lang="en", venue="Source B", genre="news",
+    )], now=NOW)
+    boards = ranker.run_multilingual_once(now=NOW)
+    assert len(boards.hot) == 1
+    assert len(boards.latest) == 1
+    card = boards.hot[0]
+    assert card["source_count"] == 2
+    assert len(card["sources"]) == 2
+    assert card["cluster_id"] is not None
+    assert card["score"] > 0
