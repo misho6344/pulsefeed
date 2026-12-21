@@ -18,6 +18,7 @@ import httpx
 import feedparser
 
 from ..genres import genre_for_rss
+from ..perf import timed_call
 from ..models import RawItem, canonicalize_url, guess_lang, safe_url
 from .base import BaseCollector
 
@@ -104,6 +105,7 @@ def _html_content(value: str, base_url: str) -> tuple[str, str | None]:
     return body[:MAX_BODY_CHARS], image
 
 
+@timed_call("parse_feed", warn_wall=1.0)
 def parse_feed(xml: str, source: dict, now: int | None = None) -> list[RawItem]:
     now = int(time.time()) if now is None else int(now)
     slug = source["slug"]

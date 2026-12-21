@@ -17,6 +17,7 @@ from .dedupe import SimhashIndex
 from .hub import Hub
 from .ingest import DEDUPE_LOOKBACK_S, Ingestor
 from .metrics import Metrics
+from .perf import heartbeat, loop_lag_monitor, timed_call
 from .ranker import Ranker
 
 log = logging.getLogger("pulsefeed")
@@ -194,6 +195,7 @@ class Services:
         return {"snapshots_deleted": s, "items_deleted": i, "fetch_logs_deleted": f,
                 "clusters_deleted": k, "index_pruned": pruned}
 
+    @timed_call("garbage_collect", warn_wall=2.0)
     def garbage_collect_sync(self, now: int | None = None) -> dict:
         """Prune orphaned auxiliary rows and old quota ledgers after normal retention cleanup."""
         now = now or int(time.time())
@@ -255,6 +257,8 @@ class Services:
         self.tasks = [
             asyncio.create_task(self.ranker_loop(), name="ranker"),
             asyncio.create_task(self.maintenance_loop(), name="maintenance"),
+            asyncio.create_task(loop_lag_monitor(), name="loop-lag-monitor"),
+            asyncio.create_task(heartbeat(), name="perf-heartbeat"),
         ]
         if with_collectors:
             if self.cfg.demo:
