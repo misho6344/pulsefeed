@@ -206,13 +206,6 @@ class _LibSQLConnection:
     def __init__(self, connection):
         self._connection = connection
         self._explicit_transaction = False
-        try:
-            # Python 3.12+ libsql exposes sqlite3's autocommit switch even though
-            # isolation_level itself is read-only.
-            self._connection.autocommit = True
-            self._native_autocommit = True
-        except (AttributeError, TypeError):
-            self._native_autocommit = False
 
     def _after_statement(self, sql):
         keyword = sql.lstrip().split(None, 1)[0].rstrip(";").upper() if sql.strip() else ""
@@ -220,8 +213,10 @@ class _LibSQLConnection:
             self._explicit_transaction = True
         elif keyword in {"COMMIT", "END", "ROLLBACK"}:
             self._explicit_transaction = False
-        elif not self._explicit_transaction and not self._native_autocommit:
-            # Fallback for driver versions without a writable autocommit switch.
+        elif not self._explicit_transaction:
+            # libsql-python exposes isolation_level as read-only. Match PulseFeed's
+            # existing sqlite3 autocommit behavior by committing each standalone
+            # statement; explicit DB.tx()/executemany transactions remain atomic.
             self._connection.commit()
 
     def execute(self, sql, parameters=()):
@@ -231,7 +226,7 @@ class _LibSQLConnection:
 
     def executemany(self, sql, parameters):
         cursor = self._connection.executemany(sql, parameters)
-        if not self._explicit_transaction and not self._native_autocommit:
+        if not self._explicit_transaction:
             self._connection.commit()
         return _LibSQLCursor(cursor)
 
