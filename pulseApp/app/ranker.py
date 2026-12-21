@@ -255,14 +255,29 @@ class Ranker:
         if score_updates:
             # One transaction for all cluster score updates (one remote commit, not one per cluster).
             self.db.executemany("UPDATE clusters SET score=? WHERE id=?", score_updates)
-        hot = sorted((card for card in cards if card["published_at"] >= now - 72 * 3600),
-                     key=lambda card: card["score"], reverse=True)[:self.cfg.board_size]
-        day = sorted(
+        # The legacy ranker applies a platform floor, but the multilingual
+        # feed is what the API publishes. Apply the same balancing here;
+        # otherwise high-volume YouTube/RSS sources can crowd Reddit out.
+        floor = max(1, self.cfg.board_size // 10)
+
+        def balanced_board(candidates, sort_key):
+            ordered = sorted(candidates, key=sort_key, reverse=True)
+            selected = _with_platform_floor(
+                [(card, float(card["score"])) for card in ordered],
+                self.cfg.board_size,
+                floor,
+            )
+            return [card for card, _score in selected]
+
+        hot = balanced_board(
+            (card for card in cards if card["published_at"] >= now - 72 * 3600),
+            lambda card: card["score"],
+        )
+        day = balanced_board(
             (card for card in cards if card["published_at"] >= now - 24 * 3600),
-            key=lambda card: card["score"],
-            reverse=True,
-        )[:self.cfg.board_size]
-        latest = sorted(cards, key=lambda card: card["published_at"], reverse=True)[:self.cfg.board_size]
+            lambda card: card["score"],
+        )
+        latest = balanced_board(cards, lambda card: card["published_at"])
         self._track_latency(Boards(hot=hot), now)
         self.metrics.gauge("board_size_hot", len(hot))
         self.metrics.gauge("board_size_day", len(day))
