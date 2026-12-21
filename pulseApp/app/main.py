@@ -70,33 +70,70 @@ def client_ip(request: Request) -> str:
 
 def create_app(cfg: Config | None = None, start_background: bool = True) -> FastAPI:
     cfg = cfg or load_config()
-    svc = Services(cfg)
+    # Render must be able to bind its HTTP port before remote DB sync, schema
+    # migrations, index loading, or the initial ranking pass can block startup.
+    # Keep synchronous construction for isolated tests that disable background work.
+    svc = None if start_background else Services(cfg)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        init_task = None
         probe_task = None
+
+        async def initialize():
+            nonlocal svc
+            try:
+                # DB.__init__ performs synchronous libSQL sync/migrations; move it
+                # off the event loop and, crucially, out of ASGI startup.
+                svc = await asyncio.to_thread(Services, cfg)
+                app.state.svc = svc
+                await svc.start()
+                app.state.ready = True
+                log.info("PulseFeed initialization completed; API is ready")
+                if os.environ.get("PROBE", "1") != "0":
+                    async def _probe():
+                        app.state.probe = await run_probe()
+                    return asyncio.create_task(_probe(), name="startup-probe")
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                app.state.startup_error = True
+                log.exception("PulseFeed background initialization failed")
+            return None
+
         if start_background:
-            await svc.start()
-            if os.environ.get("PROBE", "1") != "0":  # ერთჯერადი დიაგნოსტიკა, გამორთვა: PROBE=0
-                async def _probe():
-                    app.state.probe = await run_probe()
-                probe_task = asyncio.create_task(_probe())
+            init_task = asyncio.create_task(initialize(), name="pulsefeed-initialization")
         yield
-        pending = [task for task in (probe_task, app.state.refresh_task, app.state.embedding_task)
+        app.state.ready = False
+        pending = [task for task in (init_task, probe_task, app.state.refresh_task, app.state.embedding_task)
                    if task is not None and not task.done()]
         for task in pending:
             task.cancel()
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
-        if start_background:
+        if start_background and svc is not None:
+            await svc.stop()
+        elif not start_background and svc is not None:
             await svc.stop()
 
     app = FastAPI(title="PulseFeed", version="1.0", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.svc = svc
+    app.state.ready = not start_background
+    app.state.startup_error = False
     app.state.probe = None
     app.state.refresh_task = None
     app.state.embedding_task = None
     app.add_middleware(SecurityHeaders)
+
+    @app.middleware("http")
+    async def require_initialized(request: Request, call_next):
+        if start_background and request.url.path != "/healthz" and not app.state.ready:
+            return JSONResponse(
+                {"ok": False, "status": "initializing" if not app.state.startup_error else "initialization_failed"},
+                status_code=503,
+                headers={"Retry-After": "10", "Cache-Control": "no-store"},
+            )
+        return await call_next(request)
 
     async def rate_limit(request: Request) -> None:
         if not svc.hub.allow(client_ip(request), cfg.rate_ip_per_min):
@@ -105,6 +142,12 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
     # ------------------------------------------------------------------
     @app.get("/healthz")
     async def healthz():
+        if svc is None or not app.state.ready:
+            return JSONResponse(
+                {"ok": False, "status": "initializing" if not app.state.startup_error else "initialization_failed"},
+                status_code=503,
+                headers={"Retry-After": "10", "Cache-Control": "no-store"},
+            )
         try:
             await asyncio.to_thread(svc.db.one, "SELECT 1")
             db_ok = True
