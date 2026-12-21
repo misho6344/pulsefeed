@@ -265,7 +265,8 @@ class Services:
                 collectors = [DemoCollector(self)]
             else:
                 collectors = [YouTubeCollector(self), RedditCollector(self)]
-                for source in self.db.query("SELECT * FROM sources WHERE platform='rss' AND active=1 AND enabled=1 ORDER BY slug"):
+                rss_rows = await asyncio.to_thread(self.db.query, "SELECT * FROM sources WHERE platform='rss' AND active=1 AND enabled=1 ORDER BY slug")
+                for source in rss_rows:
                     collectors.append(RSSCollector(self, source))
                 if self.cfg.instagram_accounts:
                     collectors.append(InstagramCollector(self))

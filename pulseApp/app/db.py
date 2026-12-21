@@ -2,10 +2,12 @@
 SQLite წერას სერიულად ასრულებს, ამ მასშტაბზე (რამდენიმე ათასი ჩანაწერი/დღე) ეს საკმარისია."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import sqlite3
 import threading
+import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -146,6 +148,26 @@ CREATE TABLE IF NOT EXISTS quota_usage (
 ) WITHOUT ROWID;
 """
 
+
+
+_LOOP_CALL_SITES: set[str] = set()
+_loop_log = logging.getLogger("pulsefeed.db")
+
+
+def _warn_if_on_event_loop(op: str) -> None:
+    """Log (once per call site) any DB call made on the asyncio event loop thread.
+
+    Such calls wait on the global DB lock and can stall every HTTP request.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    frame = sys._getframe(2)  # caller of execute/query/one/tx
+    site = f"{frame.f_code.co_filename}:{frame.f_lineno} {op}"
+    if site not in _LOOP_CALL_SITES:
+        _LOOP_CALL_SITES.add(site)
+        _loop_log.warning("DB %s called on the event loop at %s:%s (blocks requests)", op, frame.f_code.co_filename, frame.f_lineno)
 
 class _MappingRow:
     """Small sqlite3.Row-compatible wrapper for libSQL tuple results."""
@@ -492,10 +514,12 @@ class DB:
                 log.info("DB init: final Turso sync complete")
 
     def execute(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:
+        _warn_if_on_event_loop("execute")
         with self.lock:
             return self.conn.execute(sql, tuple(params))
 
     def executemany(self, sql: str, rows: Iterable[Iterable[Any]]) -> None:
+        _warn_if_on_event_loop("executemany")
         with self.lock:
             self.conn.execute("BEGIN")
             try:
@@ -506,15 +530,18 @@ class DB:
             self.conn.execute("COMMIT")
 
     def query(self, sql: str, params: Iterable[Any] = ()) -> list[sqlite3.Row]:
+        _warn_if_on_event_loop("query")
         with self.lock:
             return self.conn.execute(sql, tuple(params)).fetchall()
 
     def one(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Row | None:
+        _warn_if_on_event_loop("one")
         with self.lock:
             return self.conn.execute(sql, tuple(params)).fetchone()
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
+        _warn_if_on_event_loop("tx")
         with self.lock:
             self.conn.execute("BEGIN")
             try:
