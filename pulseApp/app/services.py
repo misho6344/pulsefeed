@@ -25,7 +25,9 @@ log = logging.getLogger("pulsefeed")
 class Services:
     def __init__(self, cfg: Config):
         self.cfg = cfg
+        log.info("Startup stage: opening database")
         self.db = DB(cfg.db_path)
+        log.info("Startup stage: database opened; preparing services")
         self.metrics = Metrics()
         self.index = SimhashIndex()
         self.ingestor = Ingestor(self.db, cfg, self.index, self.metrics)
@@ -36,8 +38,11 @@ class Services:
         self.client: httpx.AsyncClient | None = None
         self.tasks: list[asyncio.Task] = []
         self.collectors = []
+        log.info("Startup stage: seeding source registry")
         self.seed_sources()
+        log.info("Startup stage: loading deduplication index")
         self.ingestor.load_index()
+        log.info("Startup stage: Services constructor completed")
 
     # ------------------------------------------------------------------
     def seed_sources(self) -> None:
@@ -235,9 +240,13 @@ class Services:
         from .collectors.x import XCollector
         from .collectors.youtube import YouTubeCollector
 
+        log.info("Startup stage: creating HTTP client")
         self.client = httpx.AsyncClient(follow_redirects=True, headers={"Accept-Encoding": "gzip"})
-        self.load_source_registry()
-        await self.rank_and_publish()      # რესტარტის შემდეგ დაფა მაშინვე ივსება ბაზიდან
+        log.info("Startup stage: loading RSS source registry")
+        await asyncio.to_thread(self.load_source_registry)
+        log.info("Startup stage: initial ranking")
+        await self.rank_and_publish()
+        log.info("Startup stage: initial ranking completed")      # რესტარტის შემდეგ დაფა მაშინვე ივსება ბაზიდან
         self.tasks = [
             asyncio.create_task(self.ranker_loop(), name="ranker"),
             asyncio.create_task(self.maintenance_loop(), name="maintenance"),
