@@ -192,6 +192,10 @@ class Ingestor:
                 ).fetchone()
                 preserve_metrics = bool(has_metrics)
             res.updated += 1
+            # Refresh the item's last-seen snapshot. Without this, items that are only
+            # updated (never new) stop appearing on the board after the hot window.
+            if not (is_civilge and preserve_metrics):
+                self._snapshot(conn, item_id, it, now, res)
         else:
             h = simhash(f"{title or ''} {body or ''}")
             match_id = self.index.find(h) if h is not None else None
