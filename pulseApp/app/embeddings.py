@@ -71,11 +71,13 @@ class EmbeddingWorker:
             return {"status": "disabled", "processed": 0}
         now = int(time.time())
         # Recover jobs left in processing after a process restart.
-        self.svc.db.execute(
+        await asyncio.to_thread(
+            self.svc.db.execute,
             "UPDATE embedding_queue SET status='pending',updated_at=? "
             "WHERE status='processing' AND updated_at<?", (now, now - 900)
         )
-        rows = self.svc.db.query(
+        rows = await asyncio.to_thread(
+            self.svc.db.query,
             "SELECT q.item_id,i.title,i.body,i.source_id,i.platform,i.lang_detected,i.lang "
             "FROM embedding_queue q JOIN items i ON i.id=q.item_id "
             "WHERE (q.status IN ('pending','failed') AND q.next_attempt_at<=?) "
@@ -88,7 +90,8 @@ class EmbeddingWorker:
             return {"status": "idle", "processed": 0}
         ids = [int(row["item_id"]) for row in rows]
         marks = ",".join("?" for _ in ids)
-        self.svc.db.execute(
+        await asyncio.to_thread(
+            self.svc.db.execute,
             f"UPDATE embedding_queue SET status='processing',updated_at=? WHERE item_id IN ({marks})",
             (now, *ids),
         )
@@ -119,13 +122,15 @@ class EmbeddingWorker:
                 if not vector or any(not math.isfinite(value) for value in vector):
                     raise ValueError("embedding provider returned an invalid vector")
                 item_id = int(row["item_id"])
-                self.svc.db.execute(
+                await asyncio.to_thread(
+                    self.svc.db.execute,
                     "INSERT INTO item_embeddings(item_id,model,dimensions,vector_json,created_at) "
                     "VALUES(?,?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET model=excluded.model,"
                     "dimensions=excluded.dimensions,vector_json=excluded.vector_json,created_at=excluded.created_at",
                     (item_id, cfg.embedding_model, len(vector), json.dumps(vector), int(time.time())),
                 )
-                candidates = self.svc.db.query(
+                candidates = await asyncio.to_thread(
+                    self.svc.db.query,
                     "SELECT e.item_id,e.vector_json,i.source_id,i.platform,i.lang_detected,i.lang "
                     "FROM item_embeddings e JOIN items i ON i.id=e.item_id "
                     "WHERE e.model=? AND e.item_id<>?",
@@ -146,8 +151,9 @@ class EmbeddingWorker:
                     if similarity >= best_similarity:
                         best_id, best_similarity = int(candidate["item_id"]), similarity
                 if best_id is not None:
-                    merge_story_clusters(self.svc.db, item_id, best_id)
-                self.svc.db.execute(
+                    await asyncio.to_thread(merge_story_clusters, self.svc.db, item_id, best_id)
+                await asyncio.to_thread(
+                    self.svc.db.execute,
                     "UPDATE embedding_queue SET status='done',last_error=NULL,updated_at=? WHERE item_id=?",
                     (int(time.time()), item_id),
                 )
@@ -159,7 +165,8 @@ class EmbeddingWorker:
             message = f"{type(exc).__name__}: {exc}"[:500]
             retry_at = int(time.time()) + 300
             for item_id in ids:
-                self.svc.db.execute(
+                await asyncio.to_thread(
+                    self.svc.db.execute,
                     "UPDATE embedding_queue SET status='failed',attempts=attempts+1,next_attempt_at=?,"
                     "last_error=?,updated_at=? WHERE item_id=? AND status='processing'",
                     (retry_at, message, int(time.time()), item_id),
