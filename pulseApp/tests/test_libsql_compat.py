@@ -2,10 +2,12 @@ import sqlite3
 
 import libsql
 
+from app.db import _LibSQLConnection
+
 
 def test_libsql_embedded_connection_matches_sqlite_contract(tmp_path):
     path = tmp_path / "replica.db"
-    conn = libsql.connect(str(path))
+    conn = _LibSQLConnection(libsql.connect(str(path)))
     try:
         conn.row_factory = sqlite3.Row
         conn.isolation_level = None
