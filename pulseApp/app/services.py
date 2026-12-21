@@ -249,9 +249,9 @@ class Services:
         self.client = httpx.AsyncClient(follow_redirects=True, headers={"Accept-Encoding": "gzip"})
         log.info("Startup stage: loading RSS source registry")
         await asyncio.to_thread(self.load_source_registry)
-        log.info("Startup stage: initial ranking")
-        await self.rank_and_publish()
-        log.info("Startup stage: initial ranking completed")      # რესტარტის შემდეგ დაფა მაშინვე ივსება ბაზიდან
+        # Do not block HTTP readiness on a full multilingual ranking pass.
+        # The ranker loop runs its first pass immediately in the background.
+        log.info("Startup stage: scheduling initial ranking in background")
         self.tasks = [
             asyncio.create_task(self.ranker_loop(), name="ranker"),
             asyncio.create_task(self.maintenance_loop(), name="maintenance"),
