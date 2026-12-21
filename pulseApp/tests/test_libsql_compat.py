@@ -9,6 +9,7 @@ def test_libsql_embedded_connection_matches_sqlite_contract(tmp_path):
     path = tmp_path / "replica.db"
     conn = _LibSQLConnection(libsql.connect(str(path)))
     try:
+        assert conn.autocommit is True
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA journal_mode=WAL")
