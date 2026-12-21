@@ -2,12 +2,16 @@
 SQLite წერას სერიულად ასრულებს, ამ მასშტაბზე (რამდენიმე ათასი ჩანაწერი/დღე) ეს საკმარისია."""
 from __future__ import annotations
 
+import logging
+import os
 import sqlite3
 import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable, Iterator
+
+log = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
@@ -156,7 +160,31 @@ class DB:
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
-        self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=30)
+        remote_url = os.environ.get("TURSO_DATABASE_URL", "").strip()
+        auth_token = os.environ.get("TURSO_AUTH_TOKEN", "").strip()
+        if bool(remote_url) != bool(auth_token):
+            raise RuntimeError("TURSO_DATABASE_URL and TURSO_AUTH_TOKEN must both be configured")
+        self.remote = bool(remote_url)
+        if self.remote:
+            try:
+                import libsql
+            except ImportError as exc:
+                raise RuntimeError("Turso storage is configured but libsql is not installed") from exc
+            sync_interval = max(15, min(300, int(os.environ.get("TURSO_SYNC_INTERVAL_S", "60"))))
+            # Keep the old local SQLite file untouched. The replica is disposable;
+            # the remote Turso database is the durable source of truth.
+            replica_path = f"{path}.libsql-replica"
+            self.conn = libsql.connect(
+                replica_path,
+                sync_url=remote_url,
+                auth_token=auth_token,
+                sync_interval=sync_interval,
+            )
+            self.conn.sync()
+            self.conn.isolation_level = None
+            log.info("Turso embedded replica enabled (sync interval: %ss)", sync_interval)
+        else:
+            self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=30)
         self.conn.row_factory = sqlite3.Row
         with self.lock:
             self.conn.execute("PRAGMA foreign_keys=ON")
@@ -330,6 +358,8 @@ class DB:
             self.conn.execute(
                 "UPDATE items SET platform='x', external_id='civilge:' || external_id WHERE platform='civilge'"
             )
+            if self.remote:
+                self.conn.sync()
 
     def execute(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:
         with self.lock:
@@ -374,6 +404,18 @@ class DB:
             (key, value),
         )
 
+    def sync(self) -> None:
+        """Synchronize the embedded replica with the durable Turso primary."""
+        if not self.remote:
+            return
+        with self.lock:
+            self.conn.sync()
+
     def close(self) -> None:
         with self.lock:
+            if self.remote:
+                try:
+                    self.conn.sync()
+                except Exception:
+                    log.exception("Final Turso sync failed; periodic sync remains enabled")
             self.conn.close()
