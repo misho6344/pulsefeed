@@ -10,7 +10,6 @@ def test_libsql_embedded_connection_matches_sqlite_contract(tmp_path):
     conn = _LibSQLConnection(libsql.connect(str(path)))
     try:
         conn.row_factory = sqlite3.Row
-        conn.isolation_level = None
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(
@@ -26,6 +25,13 @@ def test_libsql_embedded_connection_matches_sqlite_contract(tmp_path):
         row = conn.execute("SELECT id, name FROM parent").fetchone()
         assert row["name"] == "PulseFeed"
         assert row[0] == 1
+        # Standalone writes must commit just like the previous sqlite3
+        # connection configured with isolation_level=None.
+        second = libsql.connect(str(path))
+        try:
+            assert second.execute("SELECT name FROM parent").fetchone()[0] == "PulseFeed"
+        finally:
+            second.close()
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
     finally:
         conn.close()
