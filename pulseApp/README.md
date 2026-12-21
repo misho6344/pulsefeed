@@ -91,3 +91,20 @@ To activate it:
 4. Add GitHub repository secret `PULSEFEED_EMBEDDINGS_ENABLED=true`.
 
 The batch is scheduled by the existing 10-minute GitHub Actions workflow. Without a provider URL, the queue remains pending and the feature stays disabled; no model is downloaded or loaded into the web process.
+
+## მუდმივი მონაცემთა ბაზა Render Free-ზე (Turso)
+
+Render Free-ის ადგილობრივი ფაილური სისტემა დროებითია. მონაცემების შესანარჩუნებლად შესაძლებელია უფასო Turso Cloud libSQL ბაზის გამოყენება Embedded Replica რეჟიმით.
+
+1. Turso-ში შექმენი Free ანგარიში და ახალი მონაცემთა ბაზა. გამოიყენე ჩვეულებრივი `turso db create pulsefeed` ბრძანება; არ დაამატო `--tursodb`, რადგან პროექტი იყენებს libSQL Embedded Replica დრაივერს.
+2. მიიღე URL ბრძანებით `turso db show --url pulsefeed`.
+3. შექმენი auth token ბრძანებით `turso db tokens create pulsefeed`.
+4. Render-ის Environment-ში დაამატე:
+   - `TURSO_DATABASE_URL` — მონაცემთა ბაზის URL
+   - `TURSO_AUTH_TOKEN` — წვდომის token
+   - `TURSO_SYNC_INTERVAL_S=60`
+5. ახალი Deploy-ისას აპი შექმნის ადგილობრივ replica ფაილს, სინქრონიზდება Turso-სთან და schema-ს ცვლილებებსაც remote ბაზაში შეინახავს.
+
+თუ ორივე Turso credential ცარიელია, აპი ჩვეულებრივ ადგილობრივ SQLite-ს იყენებს (ლოკალური განვითარებისა და ტესტებისთვის). თუ მხოლოდ ერთი credential არის მითითებული, აპი შეცდომით შეჩერდება, რათა შემთხვევით დროებით SQLite-ზე არ გადავიდეს.
+
+Free გეგმის მიმდინარე ლიმიტებია 5 GB storage, 500 მილიონი row reads და 10 მილიონი row writes თვეში. ზედმეტი მოხმარების ფასიანი overage-ები არ ჩართო; პერიოდულად შეამოწმე Usage/Billing. უფასო გეგმის ლიმიტების გადაჭარბება ავტომატურად უფასოდ გარანტირებული არ არის.
