@@ -748,10 +748,27 @@
   // ---------- მონაცემების ჩატვირთვა ----------------------------------
   function absorb(list) { list.forEach(function (it) { state.items.set(it.id, it); }); }
 
+  // Keep the static shell usable while Render wakes a free instance or the DB initializes.
+  // Retry only transient gateway/readiness failures; never loop on normal 4xx responses.
+  function fetchWithStartupRetry(url, options, attempts) {
+    attempts = attempts == null ? 40 : attempts;
+    return fetch(url, options).then(function (response) {
+      if ((response.status === 502 || response.status === 503 || response.status === 504) && attempts > 0) {
+        return new Promise(function (resolve) { setTimeout(resolve, 2000); })
+          .then(function () { return fetchWithStartupRetry(url, options, attempts - 1); });
+      }
+      return response;
+    }).catch(function (error) {
+      if (attempts <= 0) throw error;
+      return new Promise(function (resolve) { setTimeout(resolve, 2000); })
+        .then(function () { return fetchWithStartupRetry(url, options, attempts - 1); });
+    });
+  }
+
   function loadFeed() {
     var token = ++state.token;
     state.loading = true; state.busyFeed = true; setLive("busy", T.loading); renderStatus();
-    return fetch("/api/v1/feed?" + query(), { cache: "no-store" })
+    return fetchWithStartupRetry("/api/v1/feed?" + query(), { cache: "no-store" })
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(function (d) {
         if (token !== state.token) return;

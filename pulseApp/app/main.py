@@ -127,7 +127,10 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
 
     @app.middleware("http")
     async def require_initialized(request: Request, call_next):
-        if start_background and request.url.path != "/healthz" and not app.state.ready:
+        path = request.url.path
+        is_dynamic = path.startswith(("/api/", "/internal/", "/metrics"))
+        # Serve the static shell immediately; only data endpoints wait for DB readiness.
+        if start_background and is_dynamic and not app.state.ready:
             return JSONResponse(
                 {"ok": False, "status": "initializing" if not app.state.startup_error else "initialization_failed"},
                 status_code=503,
