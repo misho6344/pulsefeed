@@ -309,7 +309,9 @@ class DB:
             self.conn.execute("PRAGMA journal_mode=WAL")
             self.conn.execute("PRAGMA synchronous=NORMAL")
             self.conn.execute("PRAGMA busy_timeout=30000")
+            log.info("DB init: applying base schema")
             self.conn.executescript(SCHEMA)
+            log.info("DB init: checking schema migrations")
             cluster_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(clusters)")}
             cluster_additions = {
                 "title": "TEXT", "summary": "TEXT", "canonical_url": "TEXT", "lang": "TEXT",
@@ -437,12 +439,16 @@ class DB:
                 );
             """)
             # Convert legacy cross-platform dup_of groups into story clusters.
+            log.info("DB init: checking legacy cross-platform duplicates")
             legacy_roots = self.conn.execute(
                 "SELECT DISTINCT root.id,root.platform,root.title,root.body,root.canonical_url,root.url,"
                 "root.lang_detected,root.lang,root.genre,root.thumb_url,root.published_at,root.cluster_id "
                 "FROM items child JOIN items root ON root.id=child.dup_of "
                 "WHERE child.platform<>root.platform"
             ).fetchall()
+            log.info("DB init: migrating %s legacy duplicate roots", len(legacy_roots))
+            if legacy_roots:
+                self.conn.execute("BEGIN")
             for root in legacy_roots:
                 cluster_id = root["cluster_id"]
                 if cluster_id is None:
@@ -469,6 +475,9 @@ class DB:
                     "UPDATE clusters SET source_count=? WHERE id=?", (source_count, cluster_id)
                 )
 
+            if legacy_roots:
+                self.conn.execute("COMMIT")
+            log.info("DB init: legacy duplicate migration complete")
             violations = self.conn.execute("PRAGMA foreign_key_check").fetchall()
             if violations:
                 raise sqlite3.IntegrityError(f"foreign key check failed: {len(violations)} violation(s)")
@@ -476,8 +485,11 @@ class DB:
             self.conn.execute(
                 "UPDATE items SET platform='x', external_id='civilge:' || external_id WHERE platform='civilge'"
             )
+            log.info("DB init: schema and data migrations complete")
             if self.remote:
+                log.info("DB init: final Turso sync starting")
                 self.conn.sync()
+                log.info("DB init: final Turso sync complete")
 
     def execute(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:
         with self.lock:
