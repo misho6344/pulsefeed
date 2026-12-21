@@ -205,12 +205,30 @@ class _LibSQLConnection:
 
     def __init__(self, connection):
         self._connection = connection
+        self._explicit_transaction = False
+
+    def _after_statement(self, sql):
+        keyword = sql.lstrip().split(None, 1)[0].rstrip(";").upper() if sql.strip() else ""
+        if keyword == "BEGIN":
+            self._explicit_transaction = True
+        elif keyword in {"COMMIT", "END", "ROLLBACK"}:
+            self._explicit_transaction = False
+        elif not self._explicit_transaction:
+            # libsql-python exposes isolation_level as read-only. Match PulseFeed's
+            # existing sqlite3 autocommit behavior by committing each standalone
+            # statement; explicit DB.tx()/executemany transactions remain atomic.
+            self._connection.commit()
 
     def execute(self, sql, parameters=()):
-        return _LibSQLCursor(self._connection.execute(sql, parameters))
+        cursor = self._connection.execute(sql, parameters)
+        self._after_statement(sql)
+        return _LibSQLCursor(cursor)
 
     def executemany(self, sql, parameters):
-        return _LibSQLCursor(self._connection.executemany(sql, parameters))
+        cursor = self._connection.executemany(sql, parameters)
+        if not self._explicit_transaction:
+            self._connection.commit()
+        return _LibSQLCursor(cursor)
 
     def executescript(self, script):
         # libsql-python intentionally omits sqlite3.executescript; split only at
@@ -236,14 +254,6 @@ class _LibSQLConnection:
     def row_factory(self, value):
         # Rows are wrapped by _LibSQLCursor instead of a driver row_factory.
         return None
-
-    @property
-    def isolation_level(self):
-        return self._connection.isolation_level
-
-    @isolation_level.setter
-    def isolation_level(self, value):
-        self._connection.isolation_level = value
 
     def sync(self):
         return self._connection.sync()
@@ -290,7 +300,6 @@ class DB:
             )
             self.conn = _LibSQLConnection(raw_connection)
             self.conn.sync()
-            self.conn.isolation_level = None
             log.info("Turso embedded replica enabled (sync interval: %ss)", sync_interval)
         else:
             self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=30)
