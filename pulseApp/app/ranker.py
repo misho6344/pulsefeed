@@ -277,6 +277,26 @@ class Ranker:
             sql += " AND i.is_nsfw = 0"
         rows = self.db.query(sql, (now - cfg.max_age_h * 3600, now - cfg.x_max_age_days * 86400,
                                    now - cfg.hot_ttl_h * 3600))
+        try:
+            per_platform = self.db.query(
+                """
+                SELECT i.platform AS platform,
+                       COUNT(*) AS items,
+                       SUM(CASE WHEN i.dup_of IS NULL THEN 1 ELSE 0 END) AS not_dup,
+                       SUM(CASE WHEN i.published_at >= ? THEN 1 ELSE 0 END) AS in_window,
+                       SUM(CASE WHEN sc.item_id IS NOT NULL THEN 1 ELSE 0 END) AS scored,
+                       MAX(i.published_at) AS newest,
+                       MIN(i.published_at) AS oldest
+                FROM items i LEFT JOIN scores sc ON sc.item_id = i.id
+                GROUP BY i.platform
+                """,
+                (now - cfg.max_age_h * 3600,),
+            )
+            log.info("ranker: per-platform funnel now=%s max_age_h=%s cutoff=%s rows=%s",
+                     now, cfg.max_age_h, now - cfg.max_age_h * 3600,
+                     [tuple(r) for r in per_platform])
+        except Exception:
+            log.exception("ranker: per-platform diagnostic failed")
         if not rows:
             # Diagnostic: explain why no candidates were found (logged once per empty pass).
             def one(q, *a):
