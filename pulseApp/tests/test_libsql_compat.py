@@ -1,0 +1,29 @@
+import sqlite3
+
+import libsql
+
+
+def test_libsql_embedded_connection_matches_sqlite_contract(tmp_path):
+    path = tmp_path / "replica.db"
+    conn = libsql.connect(str(path))
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.isolation_level = None
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.executescript(
+            """
+            CREATE TABLE parent (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+            CREATE TABLE child (
+                id INTEGER PRIMARY KEY,
+                parent_id INTEGER REFERENCES parent(id)
+            );
+            """
+        )
+        conn.execute("INSERT INTO parent(name) VALUES (?)", ("PulseFeed",))
+        row = conn.execute("SELECT id, name FROM parent").fetchone()
+        assert row["name"] == "PulseFeed"
+        assert row[0] == 1
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    finally:
+        conn.close()
