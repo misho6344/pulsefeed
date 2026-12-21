@@ -244,10 +244,10 @@ class RSSCollector(BaseCollector):
                 response = await self.svc.client.get(self.source["feed_url"], headers=headers, timeout=20.0)
             http_status = response.status_code
             if response.status_code == 304:
-                self.svc.db.execute(
+                await asyncio.to_thread(self.svc.db.execute,
                     "UPDATE sources SET last_fetch_at=?, error_count=0 WHERE id=?", (int(time.time()), source_id)
                 )
-                self.svc.db.execute(
+                await asyncio.to_thread(self.svc.db.execute,
                     "INSERT INTO fetch_log(source_id,started_at,finished_at,status,http_status,etag,last_modified) "
                     "VALUES(?,?,?,?,?,?,?)",
                     (source_id, started, int(time.time()), "not_modified", 304,
@@ -262,12 +262,12 @@ class RSSCollector(BaseCollector):
             etag = response.headers.get("ETag")
             last_modified = response.headers.get("Last-Modified")
             finished = int(time.time())
-            self.svc.db.execute(
+            await asyncio.to_thread(self.svc.db.execute,
                 "UPDATE sources SET etag=COALESCE(?,etag), last_modified=COALESCE(?,last_modified), "
                 "last_fetch_at=?, error_count=0 WHERE id=?",
                 (etag, last_modified, finished, source_id),
             )
-            self.svc.db.execute(
+            await asyncio.to_thread(self.svc.db.execute,
                 "INSERT INTO fetch_log(source_id,started_at,finished_at,status,http_status,items_seen,items_new,etag,last_modified) "
                 "VALUES(?,?,?,?,?,?,?,?,?)",
                 (source_id, started, finished, "ok", http_status, len(items),
@@ -282,11 +282,11 @@ class RSSCollector(BaseCollector):
         except Exception as exc:
             finished = int(time.time())
             message = f"{type(exc).__name__}: {exc}"[:500]
-            self.svc.db.execute(
+            await asyncio.to_thread(self.svc.db.execute,
                 "UPDATE sources SET last_fetch_at=?, error_count=error_count+1 WHERE id=?",
                 (finished, source_id),
             )
-            self.svc.db.execute(
+            await asyncio.to_thread(self.svc.db.execute,
                 "INSERT INTO fetch_log(source_id,started_at,finished_at,status,http_status,error) "
                 "VALUES(?,?,?,?,?,?)",
                 (source_id, started, finished, "error", http_status, message),
