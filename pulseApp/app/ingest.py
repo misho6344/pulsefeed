@@ -6,6 +6,7 @@ import logging
 import time
 from dataclasses import dataclass
 
+from .perf import timed_call
 from .config import Config
 from .db import DB, to_signed64, to_unsigned64
 from .dedupe import SimhashIndex, simhash
@@ -64,6 +65,7 @@ class Ingestor:
             self.index.add(r["id"], to_unsigned64(r["content_hash"]), r["first_seen_at"])
         return len(rows)
 
+    @timed_call("ingest", warn_wall=1.0)
     def ingest(self, items: list[RawItem], now: int | None = None) -> IngestResult:
         now = now or int(time.time())
         res = IngestResult()

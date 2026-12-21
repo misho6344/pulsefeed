@@ -126,7 +126,7 @@ def test_healthz_metrics_platforms(client):
     p = client.get("/api/v1/platforms").json()
     assert {x["platform"] for x in p["platforms"]} == {"youtube", "reddit"}
     assert all(x["hot_top20"] >= 1 and "last_fetch_at" in x for x in p["platforms"])
-    assert p["ranked_at"] == client.app.state.svc.hub.generated_at and p["rank_interval_s"] == 30
+    assert p["ranked_at"] == client.app.state.svc.hub.generated_at and p["rank_interval_s"] == 300
 
 
 def test_security_headers_and_static(client):

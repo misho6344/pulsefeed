@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from .perf import timed_call
 from .config import Config
 from .db import DB
 from .metrics import Metrics
@@ -48,6 +49,7 @@ class Ranker:
         return boards
 
     # ------------------------------------------------------------------
+    @timed_call("rank", warn_wall=1.0)
     def run_multilingual_once(self, now: int | None = None) -> Boards:
         """Build the shared multilingual feed from all sources and story clusters."""
         now = now or int(time.time())

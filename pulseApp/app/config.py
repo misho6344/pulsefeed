@@ -114,7 +114,7 @@ class Config:
     ema_alpha: float = 0.4
     gravity: float = 1.5
     min_samples: int = 2
-    rank_interval_s: int = 30
+    rank_interval_s: int = 300
     hot_fresh_min: int = 45              # დაფაზე მხოლოდ ისინი, ვისი სტატისტიკა ამაზე ახალია
     hot_ttl_h: int = 26                  # "დღის" დაფის ფანჯარა
     max_age_h: int = 168                 # ამაზე ძველი პოსტი დაფაზე არ ჩანს
@@ -171,7 +171,7 @@ def load_config(**overrides) -> Config:
         weights=_weights(g("WEIGHTS", "")),
         gravity=float(g("GRAVITY", "1.5")),
         min_samples=int(g("MIN_SAMPLES", "2")),
-        rank_interval_s=int(g("RANK_INTERVAL_S", "30")),
+        rank_interval_s=int(g("RANK_INTERVAL_S", "300")),
         hot_ttl_h=int(g("HOT_TTL_H", "26")),
         rate_ip_per_min=int(g("RATE_IP_PER_MIN", "120")),
         sse_max_per_ip=int(g("SSE_MAX_PER_IP", "3")),
