@@ -78,7 +78,6 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         init_task = None
-        probe_task = None
 
         async def initialize():
             nonlocal svc
@@ -105,7 +104,7 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
             init_task = asyncio.create_task(initialize(), name="pulsefeed-initialization")
         yield
         app.state.ready = False
-        pending = [task for task in (init_task, probe_task, app.state.refresh_task, app.state.embedding_task)
+        pending = [task for task in (init_task, app.state.probe_task, app.state.refresh_task, app.state.embedding_task)
                    if task is not None and not task.done()]
         for task in pending:
             task.cancel()
@@ -121,6 +120,7 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
     app.state.ready = not start_background
     app.state.startup_error = False
     app.state.probe = None
+    app.state.probe_task = None
     app.state.refresh_task = None
     app.state.embedding_task = None
     app.add_middleware(SecurityHeaders)
