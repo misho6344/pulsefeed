@@ -11,7 +11,8 @@ import logging
 from contextlib import suppress
 from pathlib import Path
 
-from starlette.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.staticfiles import StaticFiles
 
 log = logging.getLogger("pulsefeed.bootstrap")
@@ -69,7 +70,15 @@ class BootstrapApp:
                 message = {**message, "headers": list(headers.items())}
             await send(message)
 
-        await self.static(scope, receive, secure_static_send)
+        try:
+            await self.static(scope, receive, secure_static_send)
+        except StarletteHTTPException as exc:
+            # Unknown static paths (bots, typos) raise 404 inside StaticFiles;
+            # answer them as 404 instead of an unhandled ASGI error (500).
+            if exc.status_code != 404:
+                raise
+            response = PlainTextResponse("Not Found", status_code=404, headers={"Cache-Control": "no-store"})
+            await response(scope, receive, send)
 
     async def _lifespan(self, receive, send):
         while True:
