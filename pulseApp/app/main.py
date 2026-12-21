@@ -151,13 +151,11 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
                 status_code=503,
                 headers={"Retry-After": "10", "Cache-Control": "no-store"},
             )
-        try:
-            await asyncio.to_thread(svc.db.one, "SELECT 1")
-            db_ok = True
-        except Exception:
-            db_ok = False
-        body = {"ok": db_ok, "gen": svc.hub.gen, "ranked_age_s": int(time.time()) - svc.hub.generated_at if svc.hub.gen else None}
-        return JSONResponse(body, status_code=200 if db_ok else 503)
+        # Liveness only: do not touch the database here. DB calls wait on the
+        # global DB lock, which ingestion can hold for a long time, and the
+        # health probe must still answer in that case.
+        body = {"ok": True, "gen": svc.hub.gen, "ranked_age_s": int(time.time()) - svc.hub.generated_at if svc.hub.gen else None}
+        return JSONResponse(body, status_code=200, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/v1/probe", dependencies=[Depends(rate_limit)])
     async def probe():
