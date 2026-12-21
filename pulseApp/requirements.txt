@@ -5,3 +5,4 @@ tzdata
 
 curl_cffi>=0.7.4,<1.0
 feedparser>=6.0.11,<7.0
+libsql==0.1.11
