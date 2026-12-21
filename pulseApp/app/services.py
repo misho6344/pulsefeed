@@ -48,58 +48,63 @@ class Services:
     def seed_sources(self) -> None:
         cfg = self.cfg
         wanted: set[tuple[str, str]] = set()
-        for ext in cfg.reddit_sources:
-            wanted.add(("reddit", ext))
-            self.db.execute(
-                "INSERT INTO sources (platform, external_id, kind, poll_interval_s, interval_s) VALUES ('reddit', ?, 'subreddit', ?, ?) "
-                "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
-                "interval_s=excluded.interval_s, active=1",
-                (ext, cfg.reddit_poll_s, cfg.reddit_poll_s),
-            )
-        for region in cfg.yt_regions:
-            wanted.add(("youtube", region))
-            self.db.execute(
-                "INSERT INTO sources (platform, external_id, kind, poll_interval_s, interval_s) VALUES ('youtube', ?, 'region', ?, ?) "
-                "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
-                "interval_s=excluded.interval_s, active=1",
-                (region, cfg.yt_discover_s, cfg.yt_discover_s),
-            )
-        for platform, accounts in (('instagram', cfg.instagram_accounts), ('x', cfg.x_accounts)):
-            poll = cfg.instagram_poll_s if platform == 'instagram' else cfg.x_poll_s
-            for user in accounts:
-                wanted.add((platform, user))
+        # Turso remote writes must share one transaction; per-row autocommits
+        # make startup needlessly slow on a network-backed database.
+        with self.db.tx():
+            for ext in cfg.reddit_sources:
+                wanted.add(("reddit", ext))
                 self.db.execute(
-                    "INSERT INTO sources (platform, external_id, kind, poll_interval_s, interval_s) VALUES (?, ?, 'account', ?, ?) "
+                    "INSERT INTO sources (platform, external_id, kind, poll_interval_s, interval_s) VALUES ('reddit', ?, 'subreddit', ?, ?) "
                     "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
                     "interval_s=excluded.interval_s, active=1",
-                    (platform, user, poll, poll),
+                    (ext, cfg.reddit_poll_s, cfg.reddit_poll_s),
                 )
-        for r in self.db.query("SELECT id, platform, external_id FROM sources WHERE active=1 AND platform!='rss'"):
-            if (r["platform"], r["external_id"]) not in wanted:
-                self.db.execute("UPDATE sources SET active=0, enabled=0 WHERE id=?", (r["id"],))
+            for region in cfg.yt_regions:
+                wanted.add(("youtube", region))
+                self.db.execute(
+                    "INSERT INTO sources (platform, external_id, kind, poll_interval_s, interval_s) VALUES ('youtube', ?, 'region', ?, ?) "
+                    "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
+                    "interval_s=excluded.interval_s, active=1",
+                    (region, cfg.yt_discover_s, cfg.yt_discover_s),
+                )
+            for platform, accounts in (('instagram', cfg.instagram_accounts), ('x', cfg.x_accounts)):
+                poll = cfg.instagram_poll_s if platform == 'instagram' else cfg.x_poll_s
+                for user in accounts:
+                    wanted.add((platform, user))
+                    self.db.execute(
+                        "INSERT INTO sources (platform, external_id, kind, poll_interval_s, interval_s) VALUES (?, ?, 'account', ?, ?) "
+                        "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
+                        "interval_s=excluded.interval_s, active=1",
+                        (platform, user, poll, poll),
+                    )
+            for row in self.db.query("SELECT id, platform, external_id FROM sources WHERE active=1 AND platform!='rss'"):
+                if (row["platform"], row["external_id"]) not in wanted:
+                    self.db.execute("UPDATE sources SET active=0, enabled=0 WHERE id=?", (row["id"],))
 
     def load_source_registry(self) -> None:
         registry_path = ROOT / "config" / "sources.json"
         registry = json.loads(registry_path.read_text(encoding="utf-8")) if registry_path.is_file() else []
         enabled_slugs = set()
-        for source in registry:
-            slug = source["slug"]
-            interval = max(60, int(source.get("interval_s", 900)))
-            enabled = int(bool(source.get("enabled", True)))
-            if enabled:
-                enabled_slugs.add(slug)
-            self.db.execute(
-                "INSERT INTO sources (platform, external_id, kind, poll_interval_s, interval_s, slug, name, feed_url, lang, "
-                "reliability, rights, enabled, active) VALUES ('rss', ?, 'feed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-                "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
-                "interval_s=excluded.interval_s, slug=excluded.slug, name=excluded.name, feed_url=excluded.feed_url, lang=excluded.lang, "
-                "reliability=excluded.reliability, rights=excluded.rights, enabled=excluded.enabled, active=excluded.active",
-                (slug, interval, interval, slug, source["name"], source["feed_url"], source["lang"],
-                 float(source.get("reliability", 0.7)), source.get("rights", "excerpt"), enabled, enabled),
-            )
-        for row in self.db.query("SELECT id, external_id FROM sources WHERE platform='rss' AND active=1"):
-            if row["external_id"] not in enabled_slugs:
-                self.db.execute("UPDATE sources SET active=0, enabled=0 WHERE id=?", (row["id"],))
+        # Batch all RSS registry upserts/deactivations into one remote transaction.
+        with self.db.tx():
+            for source in registry:
+                slug = source["slug"]
+                interval = max(60, int(source.get("interval_s", 900)))
+                enabled = int(bool(source.get("enabled", True)))
+                if enabled:
+                    enabled_slugs.add(slug)
+                self.db.execute(
+                    "INSERT INTO sources (platform, external_id, kind, poll_interval_s, interval_s, slug, name, feed_url, lang, "
+                    "reliability, rights, enabled, active) VALUES ('rss', ?, 'feed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(platform, external_id) DO UPDATE SET poll_interval_s=excluded.poll_interval_s, "
+                    "interval_s=excluded.interval_s, slug=excluded.slug, name=excluded.name, feed_url=excluded.feed_url, lang=excluded.lang, "
+                    "reliability=excluded.reliability, rights=excluded.rights, enabled=excluded.enabled, active=excluded.active",
+                    (slug, interval, interval, slug, source["name"], source["feed_url"], source["lang"],
+                     float(source.get("reliability", 0.7)), source.get("rights", "excerpt"), enabled, enabled),
+                )
+            for row in self.db.query("SELECT id, external_id FROM sources WHERE platform='rss' AND active=1"):
+                if row["external_id"] not in enabled_slugs:
+                    self.db.execute("UPDATE sources SET active=0, enabled=0 WHERE id=?", (row["id"],))
 
     # ------------------------------------------------------------------
     async def rank_and_publish(self) -> None:
