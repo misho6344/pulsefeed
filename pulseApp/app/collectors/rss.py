@@ -257,7 +257,8 @@ class RSSCollector(BaseCollector):
                 self.mark(True)
                 return 0
             response.raise_for_status()
-            items = parse_feed(response.text, self.source, now=now)
+            # CPU-bound XML parsing: keep it off the event loop so HTTP stays responsive.
+            items = await asyncio.to_thread(parse_feed, response.text, self.source, now)
             result = await asyncio.to_thread(self.svc.ingestor.ingest, items) if items else None
             etag = response.headers.get("ETag")
             last_modified = response.headers.get("Last-Modified")
