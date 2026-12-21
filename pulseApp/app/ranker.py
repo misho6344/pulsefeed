@@ -132,6 +132,7 @@ class Ranker:
                 score += 0.35
             grouped.setdefault(key, []).append((row, score))
 
+        score_updates: list[tuple] = []
         cards: list[dict] = []
         for key, members in grouped.items():
             representative, max_score = max(members, key=lambda pair: pair[1])
@@ -156,8 +157,7 @@ class Ranker:
             cluster_bonus = 0.08 * math.log2(1 + len(source_map))
             card_score = max_score + cluster_bonus
             if representative["cluster_id"] is not None:
-                self.db.execute("UPDATE clusters SET score=? WHERE id=?",
-                                (card_score, representative["cluster_id"]))
+                score_updates.append((card_score, representative["cluster_id"]))
             legacy_civilge = is_legacy_civilge(representative)
             rights = representative["source_rights"] or ("excerpt" if legacy_civilge else "full_ok")
             body_limit = 600 if rights == "excerpt" else 280 if rights == "summary_only" else 12000
@@ -202,6 +202,9 @@ class Ranker:
                 "source_count": len(source_map),
                 "provisional": False,
             })
+        if score_updates:
+            # One transaction for all cluster score updates (one remote commit, not one per cluster).
+            self.db.executemany("UPDATE clusters SET score=? WHERE id=?", score_updates)
         hot = sorted((card for card in cards if card["published_at"] >= now - 72 * 3600),
                      key=lambda card: card["score"], reverse=True)[:self.cfg.board_size]
         day = sorted(

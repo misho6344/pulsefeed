@@ -196,7 +196,7 @@ class YouTubeCollector(BaseCollector):
     async def _call(self, params: dict, soft_key: tuple[str, str] | None = None) -> list[RawItem] | None:
         """1 ერთეული. None = ბიუჯეტი ამოწურულია ან მოთხოვნა ჩავარდა.
         soft_key: კატეგორიის მოთხოვნაზე 400/404 ნიშნავს „ამ რეგიონში ეს ჩარტი არ არსებობს", არა შეცდომას."""
-        if not self.quota.spend(1):
+        if not await asyncio.to_thread(self.quota.spend, 1):
             self.status.note = "დღიური ბიუჯეტი ამოწურულია"
             return None
         self.status.note = ""
@@ -214,7 +214,7 @@ class YouTubeCollector(BaseCollector):
                 return None
             if exc.status == 403:
                 # quotaExceeded ან გასაღები შეზღუდულია
-                self.quota.exhaust()
+                await asyncio.to_thread(self.quota.exhaust)
                 self.status.note = "403 — კვოტა ამოწურულია ან გასაღები უარყოფილია"
             elif exc.status == 400:
                 self.status.note = "400 — გასაღები არასწორია?"
@@ -232,7 +232,7 @@ class YouTubeCollector(BaseCollector):
 
     async def _search_georgia(self) -> int:
         """Discover popular recent videos relevant to Georgia, then hydrate public stats."""
-        if not self.quota.spend_search():
+        if not await asyncio.to_thread(self.quota.spend_search):
             self.status.note = "ქართული ძიების დღიური ლიმიტი ამოწურულია"
             return 0
         idx = self._georgia_query_index
@@ -290,16 +290,16 @@ class YouTubeCollector(BaseCollector):
             log.warning("youtube: invalid Georgia search response: %s", exc)
             return 0
 
-    def _discovery_allowed(self) -> bool:
+    async def _discovery_allowed(self) -> bool:
         """ბიუჯეტის 80%-ის მერე ახალ ვიდეოებს აღარ ვეძებთ — დარჩენილი განახლებას (refresh) ეყოფა."""
-        return self.quota.used() < 0.8 * self.quota.budget
+        return await asyncio.to_thread(self.quota.used) < 0.8 * self.quota.budget
 
     async def cycle(self) -> int:
         now = time.time()
         total = 0
-        if now >= self._next_discover and not self._discovery_allowed():
+        if now >= self._next_discover and not await self._discovery_allowed():
             self._next_discover = now + self.svc.cfg.yt_discover_s
-        if now >= self._next_category and not self._discovery_allowed():
+        if now >= self._next_category and not await self._discovery_allowed():
             self._next_category = now + self.svc.cfg.yt_category_s
         if now >= self._next_discover:
             self._next_discover = now + self.svc.cfg.yt_discover_s
@@ -328,7 +328,7 @@ class YouTubeCollector(BaseCollector):
                     await self._ingest(items)
         if now >= self._next_georgia_search:
             self._next_georgia_search = now + self.svc.cfg.yt_georgia_search_s
-            if self._discovery_allowed():
+            if await self._discovery_allowed():
                 total += await self._search_georgia()
         if now >= self._next_refresh:
             self._next_refresh = now + self.svc.cfg.yt_refresh_s
@@ -340,9 +340,9 @@ class YouTubeCollector(BaseCollector):
                 self.mark(True)
                 total += len(items)
                 await self._ingest(items)
-        if not self.status.note and not self._discovery_allowed():
+        if not self.status.note and not await self._discovery_allowed():
             self.status.note = "კვოტის 80% დაიხარჯა — ახალი ვიდეოების ძებნა დროებით გამორთულია"
-        self.status.extra = {"quota_used": self.quota.used(), "quota_budget": self.quota.budget,
+        self.status.extra = {"quota_used": await asyncio.to_thread(self.quota.used), "quota_budget": self.quota.budget,
                              "next_update_at": int(min(self._next_discover, self._next_refresh, self._next_category))}
         return total
 
