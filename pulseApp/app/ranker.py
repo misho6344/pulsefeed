@@ -33,26 +33,53 @@ class Boards:
 
 
 def _with_platform_floor(sorted_items, size: int, floor: int):
-    """Keep at least `floor` items per platform on the board, then fill by score.
+    """Select a score-ranked board while reserving a feasible minimum per platform.
 
-    Per-platform z-scores can leave a platform with flat or missing metrics at
-    scores near zero, so it never reaches the cut-off and disappears entirely.
-    `sorted_items` is a list of (row, score) sorted by score descending.
+    Items are (row, score) pairs sorted by score descending. The per-platform
+    floor is reduced when necessary so all guaranteed slots fit in the board.
+    If there are more platforms than slots, one item is reserved for each of
+    the highest-ranked platforms that can fit.
     """
-    chosen, counts, taken = [], {}, set()
-    for idx, t in enumerate(sorted_items):
-        p = t[0]["platform"]
-        if counts.get(p, 0) < floor:
-            chosen.append(t)
-            taken.add(idx)
-            counts[p] = counts.get(p, 0) + 1
-    for idx, t in enumerate(sorted_items):
+    if size <= 0 or not sorted_items:
+        return []
+
+    by_platform: dict[str, list[tuple]] = {}
+    platform_order: list[str] = []
+    for item in sorted_items:
+        platform = item[0]["platform"]
+        if platform not in by_platform:
+            by_platform[platform] = []
+            platform_order.append(platform)
+        by_platform[platform].append(item)
+
+    platform_count = len(platform_order)
+    effective_floor = min(max(0, floor), size // platform_count)
+    if effective_floor == 0 and platform_count > size:
+        effective_floor = 1
+
+    chosen = []
+    chosen_ids = set()
+    # Reserve platform slots in rounds, rather than exhausting one platform.
+    for round_index in range(effective_floor):
+        for platform in platform_order:
+            candidates = by_platform[platform]
+            if round_index < len(candidates) and len(chosen) < size:
+                item = candidates[round_index]
+                item_id = item[0]["id"]
+                if item_id not in chosen_ids:
+                    chosen.append(item)
+                    chosen_ids.add(item_id)
+
+    # Fill all remaining slots globally by score.
+    for item in sorted_items:
         if len(chosen) >= size:
             break
-        if idx not in taken:
-            chosen.append(t)
-            taken.add(idx)
-    return sorted(chosen, key=lambda t: t[1], reverse=True)[:size]
+        item_id = item[0]["id"]
+        if item_id not in chosen_ids:
+            chosen.append(item)
+            chosen_ids.add(item_id)
+
+    return sorted(chosen, key=lambda item: item[1], reverse=True)
 
 class Ranker:
     def __init__(self, db: DB, cfg: Config, metrics: Metrics):
@@ -368,16 +395,6 @@ class Ranker:
         hot_sorted = sorted(hot_scored, key=lambda t: t[1], reverse=True)
         day_sorted = sorted(day_scored, key=lambda t: t[1], reverse=True)
 
-        cap = lambda lst: _with_platform_floor(  # noqa: E731
-            apply_author_cap(
-                lst, lambda t: f"{t[0]['platform']}:{t[0]['author']}" if t[0]["author"] else None,
-                cfg.author_cap, cfg.author_cap_window,
-            ),
-            cfg.board_size,
-            max(1, cfg.board_size // 10),
-        )
-        hot_sorted, day_sorted = cap(hot_sorted), cap(day_sorted)
-
         # ცივი სტარტი: რეიტინგს 2 კადრი სჭირდება. სანამ დაფა ერთ გვერდს არ შეივსებს, ბოლოში ემატება
         # 1-კადრიანი ელემენტები (მონიშნული "new"-ით). სრულ დაფაზე ეს არაფერს ცვლის.
         young = [c for c in cands if c["n"] < cfg.min_samples]
@@ -393,12 +410,42 @@ class Ranker:
                     weighted=False,
                 ),
                 key=lambda t: t[1], reverse=True,
-            )[:need_hot]
+            )
         if need_day > 0:
             dv = {c["id"]: self._day_delta(c, now) for c in young}
-            prov_day = sorted(self._score_by_platform(young, lambda c: dv[c["id"]], weighted=False),
-                              key=lambda t: t[1], reverse=True)[:need_day]
-        provisional = bool(prov)
+            prov_day = sorted(
+                self._score_by_platform(young, lambda c: dv[c["id"]], weighted=False),
+                key=lambda t: t[1], reverse=True,
+            )
+
+        # Apply the platform floor to the complete board, including cold-start
+        # provisional entries. A final score-only slice would discard the floor.
+        provisional_ids = {t[0]["id"] for t in prov}
+        provisional_day_ids = {t[0]["id"] for t in prov_day}
+
+        def select_board(ready_items, provisional_items):
+            combined = sorted([*ready_items, *provisional_items], key=lambda t: t[1], reverse=True)
+            capped = apply_author_cap(
+                combined,
+                lambda t: f"{t[0]['platform']}:{t[0]['author']}" if t[0]["author"] else None,
+                cfg.author_cap,
+                cfg.author_cap_window,
+            )
+            selected = _with_platform_floor(
+                capped, cfg.board_size, max(1, cfg.board_size // 10)
+            )
+            # Preserve the cold-start contract: scored/ready entries always
+            # precede provisional entries, while both groups share one floor.
+            provisional_item_ids = {t[0]["id"] for t in provisional_items}
+            ready_selected = [t for t in selected if t[0]["id"] not in provisional_item_ids]
+            provisional_selected = [t for t in selected if t[0]["id"] in provisional_item_ids]
+            ready_selected.sort(key=lambda t: t[1], reverse=True)
+            provisional_selected.sort(key=lambda t: t[1], reverse=True)
+            return ready_selected + provisional_selected
+
+        hot_sorted = select_board(hot_sorted, prov)
+        day_sorted = select_board(day_sorted, prov_day)
+        provisional = any(t[0]["id"] in provisional_ids for t in hot_sorted)
 
         ids = {t[0]["id"] for t in hot_sorted} | {t[0]["id"] for t in day_sorted} | {t[0]["id"] for t in prov} | {t[0]["id"] for t in prov_day}
         meta = self._load_items(ids)
@@ -420,8 +467,8 @@ class Ranker:
             }
 
         boards = Boards()
-        boards.hot = [payload(t) for t in hot_sorted] + [payload(t, True) for t in prov]
-        boards.day = [payload(t) for t in day_sorted] + [payload(t, True) for t in prov_day]
+        boards.hot = [payload(t, t[0]["id"] in provisional_ids) for t in hot_sorted]
+        boards.day = [payload(t, t[0]["id"] in provisional_day_ids) for t in day_sorted]
         boards.provisional = provisional
 
         self._persist_scores(hot_scored, day_scored, day_vals, now)

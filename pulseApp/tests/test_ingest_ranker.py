@@ -518,3 +518,68 @@ def test_civilge_first_then_x_still_creates_one_x_item(stack):
     assert len(rows) == 1 and rows[0]["platform"] == "x"
     assert rows[0]["external_id"] == "civilge:987655"
     assert db.one("SELECT COUNT(*) c FROM snapshots WHERE item_id=? AND likes IS NOT NULL", (rows[0]["id"],))["c"] == 1
+
+
+# ---------------------- platform floor regression ----------------------
+def test_platform_floor_reserves_each_platform_before_global_score_fill():
+    from app.ranker import _with_platform_floor
+
+    items = [
+        *[({"id": f"yt{i}", "platform": "youtube"}, 100 - i) for i in range(8)],
+        *[({"id": f"rd{i}", "platform": "reddit"}, 20 - i) for i in range(8)],
+    ]
+    items.sort(key=lambda item: item[1], reverse=True)
+
+    selected = _with_platform_floor(items, size=6, floor=2)
+
+    assert len(selected) == 6
+    assert sum(item[0]["platform"] == "youtube" for item in selected) >= 2
+    assert sum(item[0]["platform"] == "reddit" for item in selected) >= 2
+    assert [item[1] for item in selected] == sorted(
+        (item[1] for item in selected), reverse=True
+    )
+
+
+def test_platform_floor_handles_zero_size_and_more_platforms_than_slots():
+    from app.ranker import _with_platform_floor
+
+    items = [
+        ({"id": "yt", "platform": "youtube"}, 30),
+        ({"id": "rd", "platform": "reddit"}, 20),
+        ({"id": "rss", "platform": "rss"}, 10),
+    ]
+
+    assert _with_platform_floor(items, size=0, floor=2) == []
+    selected = _with_platform_floor(items, size=2, floor=2)
+    assert {item[0]["platform"] for item in selected} == {"youtube", "reddit"}
+
+
+def test_provisional_candidates_are_included_in_platform_floor_selection(stack):
+    from dataclasses import replace
+    from app.ranker import Ranker
+
+    db, cfg, metrics = stack["db"], stack["cfg"], stack["metrics"]
+    cfg = replace(cfg, board_size=6, author_cap=10, author_cap_window=100)
+
+    for k in range(5):
+        item = add_item(db, "youtube", f"ready-yt-{k}", published=NOW - 3600, author=f"ready-{k}")
+        grow(db, item, NOW - 1800, 4, 600, d_likes=20 + k * 5)
+
+    # Three high-scoring provisional YouTube items would previously consume
+    # the single remaining hot/day slot before the Reddit provisional item.
+    for k in range(3):
+        item = add_item(db, "youtube", f"young-yt-{k}", published=NOW - 1800, author=f"young-yt-{k}")
+        add_snap(db, item, NOW - 60, views=1000 * (k + 1), likes=100 * (k + 1))
+    reddit = add_item(
+        db, "reddit", "young-reddit", published=NOW - 1800,
+        author="young-reddit", itype="post",
+    )
+    add_snap(db, reddit, NOW - 60, likes=5)
+
+    boards = Ranker(db, cfg, metrics).run_once(now=NOW)
+
+    assert len(boards.hot) == 6
+    assert len(boards.day) == 6
+    assert any(item["id"] == reddit and item["provisional"] for item in boards.hot)
+    assert any(item["id"] == reddit and item["provisional"] for item in boards.day)
+    assert boards.provisional is True
