@@ -431,7 +431,17 @@ class Ranker:
                 cfg.author_cap,
                 cfg.author_cap_window,
             )
-            return _with_platform_floor(capped, cfg.board_size, max(1, cfg.board_size // 10))
+            selected = _with_platform_floor(
+                capped, cfg.board_size, max(1, cfg.board_size // 10)
+            )
+            # Preserve the cold-start contract: scored/ready entries always
+            # precede provisional entries, while both groups share one floor.
+            provisional_item_ids = {t[0]["id"] for t in provisional_items}
+            ready_selected = [t for t in selected if t[0]["id"] not in provisional_item_ids]
+            provisional_selected = [t for t in selected if t[0]["id"] in provisional_item_ids]
+            ready_selected.sort(key=lambda t: t[1], reverse=True)
+            provisional_selected.sort(key=lambda t: t[1], reverse=True)
+            return ready_selected + provisional_selected
 
         hot_sorted = select_board(hot_sorted, prov)
         day_sorted = select_board(day_sorted, prov_day)
