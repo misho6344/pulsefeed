@@ -472,6 +472,9 @@ class RedditCollector(BaseCollector):
                     else:
                         log.info("Archive and page metadata supplied no preview images for %d items in r/%s", len(media_items), subreddit)
                 self.mark(True)
+                # A successful fetch clears any earlier Arctic Shift error note; otherwise the
+                # Reddit chip stays in the warning state ("!") long after the API recovered.
+                self.status.note = ""
                 ingest_result = None
                 if items:
                     ingest_result = await asyncio.to_thread(self.svc.ingestor.ingest, items)
