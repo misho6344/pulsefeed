@@ -758,7 +758,7 @@
           .then(function () { return fetchWithStartupRetry(url, options, attempts - 1); });
       }
       return response;
-    }).catch(function (error) {
+    }, function (error) {
       if (attempts <= 0) throw error;
       return new Promise(function (resolve) { setTimeout(resolve, 2000); })
         .then(function () { return fetchWithStartupRetry(url, options, attempts - 1); });
