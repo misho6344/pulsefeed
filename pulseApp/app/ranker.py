@@ -275,8 +275,26 @@ class Ranker:
         """
         if cfg.nsfw_filter:
             sql += " AND i.is_nsfw = 0"
-        return self.db.query(sql, (now - cfg.max_age_h * 3600, now - cfg.x_max_age_days * 86400,
+        rows = self.db.query(sql, (now - cfg.max_age_h * 3600, now - cfg.x_max_age_days * 86400,
                                    now - cfg.hot_ttl_h * 3600))
+        if not rows:
+            # Diagnostic: explain why no candidates were found (logged once per empty pass).
+            def one(q, *a):
+                r = self.db.one(q, a)
+                return tuple(r) if r is not None else None
+            log.warning(
+                "ranker: no candidates. items=%s items_recent=%s scores=%s scores_fresh=%s "
+                "max_published=%s min_published=%s max_seen=%s now=%s",
+                one("SELECT COUNT(*) FROM items")[0],
+                one("SELECT COUNT(*) FROM items WHERE published_at>=?", now - cfg.max_age_h * 3600)[0],
+                one("SELECT COUNT(*) FROM scores")[0],
+                one("SELECT COUNT(*) FROM scores WHERE seen_ts>=?", now - cfg.hot_ttl_h * 3600)[0],
+                one("SELECT MAX(published_at) FROM items")[0],
+                one("SELECT MIN(published_at) FROM items")[0],
+                one("SELECT MAX(seen_ts) FROM scores")[0],
+                now,
+            )
+        return rows
 
     def _build_boards(self, now: int) -> Boards:
         cfg = self.cfg
