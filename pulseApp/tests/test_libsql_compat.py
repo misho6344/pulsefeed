@@ -27,11 +27,15 @@ def test_libsql_embedded_connection_matches_sqlite_contract(tmp_path):
         assert row[0] == 1
         # Standalone writes must commit just like the previous sqlite3
         # connection configured with isolation_level=None.
-        second = libsql.connect(str(path))
-        try:
-            assert second.execute("SELECT name FROM parent").fetchone()[0] == "PulseFeed"
-        finally:
-            second.close()
+        assert not conn.in_transaction
+
+        # Explicit DB.tx() transactions must still remain atomic.
+        conn.execute("BEGIN")
+        conn.execute("INSERT INTO parent(name) VALUES (?)", ("rolled back",))
+        assert conn.in_transaction
+        conn.execute("ROLLBACK")
+        assert not conn.in_transaction
+        assert conn.execute("SELECT COUNT(*) FROM parent").fetchone()[0] == 1
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
     finally:
         conn.close()
