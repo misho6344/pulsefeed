@@ -147,6 +147,114 @@ CREATE TABLE IF NOT EXISTS quota_usage (
 """
 
 
+class _MappingRow:
+    """Small sqlite3.Row-compatible wrapper for libSQL tuple results."""
+    def __init__(self, names, values):
+        self._names = tuple(names)
+        self._values = tuple(values)
+        self._index = {name: i for i, name in enumerate(self._names)}
+
+    def __getitem__(self, key):
+        if isinstance(key, str):
+            return self._values[self._index[key]]
+        return self._values[key]
+
+    def __iter__(self):
+        return iter(self._values)
+
+    def __len__(self):
+        return len(self._values)
+
+    def keys(self):
+        return self._names
+
+
+class _LibSQLCursor:
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    def _wrap(self, values):
+        if values is None:
+            return None
+        names = [column[0] for column in (self._cursor.description or ())]
+        return _MappingRow(names, values)
+
+    def fetchone(self):
+        return self._wrap(self._cursor.fetchone())
+
+    def fetchall(self):
+        return [self._wrap(row) for row in self._cursor.fetchall()]
+
+    def fetchmany(self, size=None):
+        rows = self._cursor.fetchmany() if size is None else self._cursor.fetchmany(size)
+        return [self._wrap(row) for row in rows]
+
+    def __iter__(self):
+        while True:
+            row = self.fetchone()
+            if row is None:
+                break
+            yield row
+
+    def __getattr__(self, name):
+        return getattr(self._cursor, name)
+
+
+class _LibSQLConnection:
+    """Adapt the official libSQL DB-API driver to the sqlite3 features PulseFeed uses."""
+
+    def __init__(self, connection):
+        self._connection = connection
+
+    def execute(self, sql, parameters=()):
+        return _LibSQLCursor(self._connection.execute(sql, parameters))
+
+    def executemany(self, sql, parameters):
+        return _LibSQLCursor(self._connection.executemany(sql, parameters))
+
+    def executescript(self, script):
+        # libsql-python intentionally omits sqlite3.executescript; split only at
+        # complete SQL statements so trigger bodies containing semicolons survive.
+        pending = ""
+        last = None
+        for line in script.splitlines(keepends=True):
+            pending += line
+            if sqlite3.complete_statement(pending):
+                statement = pending.strip()
+                if statement:
+                    last = self.execute(statement)
+                pending = ""
+        if pending.strip():
+            last = self.execute(pending.strip())
+        return last
+
+    @property
+    def row_factory(self):
+        return None
+
+    @row_factory.setter
+    def row_factory(self, value):
+        # Rows are wrapped by _LibSQLCursor instead of a driver row_factory.
+        return None
+
+    @property
+    def isolation_level(self):
+        return self._connection.isolation_level
+
+    @isolation_level.setter
+    def isolation_level(self, value):
+        self._connection.isolation_level = value
+
+    def sync(self):
+        return self._connection.sync()
+
+    def close(self):
+        return self._connection.close()
+
+    def __getattr__(self, name):
+        return getattr(self._connection, name)
+
+
 def to_signed64(v: int) -> int:
     return v - (1 << 64) if v >= (1 << 63) else v
 
@@ -174,12 +282,13 @@ class DB:
             # Keep the old local SQLite file untouched. The replica is disposable;
             # the remote Turso database is the durable source of truth.
             replica_path = f"{path}.libsql-replica"
-            self.conn = libsql.connect(
+            raw_connection = libsql.connect(
                 replica_path,
                 sync_url=remote_url,
                 auth_token=auth_token,
                 sync_interval=sync_interval,
             )
+            self.conn = _LibSQLConnection(raw_connection)
             self.conn.sync()
             self.conn.isolation_level = None
             log.info("Turso embedded replica enabled (sync interval: %ss)", sync_interval)
