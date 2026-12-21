@@ -297,6 +297,15 @@ class Ranker:
                      [tuple(r) for r in per_platform])
         except Exception:
             log.exception("ranker: per-platform diagnostic failed")
+        try:
+            from collections import Counter
+            per = Counter(r["platform"] for r in rows)
+            fresh_cut = now - cfg.hot_ttl_h * 3600
+            log.info("ranker: candidates per platform=%s (scores seen within %sh: %s)",
+                     dict(per), cfg.hot_ttl_h,
+                     dict(Counter(r["platform"] for r in rows if r["seen_ts"] >= fresh_cut)))
+        except Exception:
+            log.exception("ranker: candidate count diagnostic failed")
         if not rows:
             # Diagnostic: explain why no candidates were found (logged once per empty pass).
             def one(q, *a):
