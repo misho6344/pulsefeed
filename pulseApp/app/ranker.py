@@ -31,6 +31,29 @@ class Boards:
     provisional: bool = False
 
 
+
+def _with_platform_floor(sorted_items, size: int, floor: int):
+    """Keep at least `floor` items per platform on the board, then fill by score.
+
+    Per-platform z-scores can leave a platform with flat or missing metrics at
+    scores near zero, so it never reaches the cut-off and disappears entirely.
+    `sorted_items` is a list of (row, score) sorted by score descending.
+    """
+    chosen, counts, taken = [], {}, set()
+    for idx, t in enumerate(sorted_items):
+        p = t[0]["platform"]
+        if counts.get(p, 0) < floor:
+            chosen.append(t)
+            taken.add(idx)
+            counts[p] = counts.get(p, 0) + 1
+    for idx, t in enumerate(sorted_items):
+        if len(chosen) >= size:
+            break
+        if idx not in taken:
+            chosen.append(t)
+            taken.add(idx)
+    return sorted(chosen, key=lambda t: t[1], reverse=True)[:size]
+
 class Ranker:
     def __init__(self, db: DB, cfg: Config, metrics: Metrics):
         self.db = db
@@ -345,10 +368,14 @@ class Ranker:
         hot_sorted = sorted(hot_scored, key=lambda t: t[1], reverse=True)
         day_sorted = sorted(day_scored, key=lambda t: t[1], reverse=True)
 
-        cap = lambda lst: apply_author_cap(  # noqa: E731
-            lst, lambda t: f"{t[0]['platform']}:{t[0]['author']}" if t[0]["author"] else None,
-            cfg.author_cap, cfg.author_cap_window,
-        )[: cfg.board_size]
+        cap = lambda lst: _with_platform_floor(  # noqa: E731
+            apply_author_cap(
+                lst, lambda t: f"{t[0]['platform']}:{t[0]['author']}" if t[0]["author"] else None,
+                cfg.author_cap, cfg.author_cap_window,
+            ),
+            cfg.board_size,
+            max(1, cfg.board_size // 10),
+        )
         hot_sorted, day_sorted = cap(hot_sorted), cap(day_sorted)
 
         # ცივი სტარტი: რეიტინგს 2 კადრი სჭირდება. სანამ დაფა ერთ გვერდს არ შეივსებს, ბოლოში ემატება
