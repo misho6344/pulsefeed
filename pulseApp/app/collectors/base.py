@@ -31,6 +31,7 @@ class CycleFailed(Exception):
 
 
 class BaseCollector:
+    pause_seconds = PAUSE_SECONDS
     platform = ""
     tick_s = 5.0
 
@@ -85,10 +86,10 @@ class BaseCollector:
                 log.warning("%s: ციკლი ჩავარდა (%d): %s", self.platform,
                             self.status.consecutive_failures, self.status.last_error)
                 if self.status.consecutive_failures >= PAUSE_AFTER_FAILURES:
-                    self.status.paused_until = int(time.time()) + PAUSE_SECONDS
+                    self.status.paused_until = int(time.time()) + self.pause_seconds
                     self.status.consecutive_failures = 0
                     log.error("ALERT %s: %d ზედიზედ ჩავარდნა, პაუზა %d წთ", self.platform,
-                              PAUSE_AFTER_FAILURES, PAUSE_SECONDS // 60)
+                              PAUSE_AFTER_FAILURES, self.pause_seconds // 60)
             else:
                 self.status.consecutive_failures = 0
                 if self._ok:
