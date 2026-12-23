@@ -1,6 +1,8 @@
 """კოლექტორების ციკლები ყალბი HTTP სერვერის წინააღმდეგ (რეალურ API-ზე წვდომა ტესტებში არ გვაქვს)."""
 import asyncio
+import copy
 import time
+from datetime import datetime, timezone
 from dataclasses import replace
 
 import httpx
@@ -26,11 +28,19 @@ def run(coro):
 
 def test_youtube_cycle_discovers_refreshes_and_spends_quota(cfg):
     calls = []
+    # The shared fixture has a fixed publishedAt, which ages out of the 7-day window over time.
+    # Re-stamp it to "now" so the refresh path is exercised regardless of the current date.
+    fresh = copy.deepcopy(YT)
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for item in fresh["items"]:
+        # Keep the deliberately malformed date as-is; only restamp the valid fixtures.
+        if item["id"] != "badDate":
+            item["snippet"]["publishedAt"] = now_iso
 
     def handler(req):
         calls.append(dict(req.url.params))
         assert req.url.params["key"] == "test-key"
-        return httpx.Response(200, json=YT)
+        return httpx.Response(200, json=fresh)
 
     svc = make_svc(cfg, handler, yt_regions=("US", "GE"))
 
