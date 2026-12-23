@@ -279,6 +279,9 @@ def parse_archive_posts(payload: dict) -> list[RawItem]:
         permalink = _post_url(d)
         if not pid or not created or not permalink:
             continue
+        # Moderator-removed posts carry no usable content; skip them.
+        if d.get("selftext") == "[removed]" or d.get("removed_by_category") or d.get("title") == "[ Removed by moderator ]":
+            continue
         try:
             published = int(float(created))
         except (TypeError, ValueError, OverflowError):
@@ -315,6 +318,7 @@ def parse_archive_posts(payload: dict) -> list[RawItem]:
     return out
 
 
+ARCTIC_DOWN_S = 6 * 3600  # Arctic Shift 5xx: skip it for this long, use fallbacks
 PULLPUSH_URL = "https://api.pullpush.io/reddit/search/submission/"
 HOT_RSS_URL = "https://www.reddit.com/r/{subreddit}/hot.rss"
 
@@ -364,9 +368,13 @@ class RedditCollector(BaseCollector):
     platform = "reddit"
     tick_s = 5.0
 
+    # Arctic Shift is often down for days; a 15-minute pause would just retry 500s.
+    pause_seconds = 3 * 3600
+
     def __init__(self, svc) -> None:
         super().__init__(svc)
         RATE.configure(RATE_KEY, MIN_INTERVAL_S)
+        self._arctic_down_until = 0.0
 
     async def cycle(self) -> int:
         db = self.svc.db
@@ -395,6 +403,12 @@ class RedditCollector(BaseCollector):
             }
             if subreddit.lower() not in ("all", "popular"):
                 params["subreddit"] = subreddit
+            if time.time() < self._arctic_down_until:
+                if not await self._pullpush_fallback(src, subreddit, now):
+                    if not await self._rss_fallback(src, subreddit, now):
+                        self.mark(False, "Arctic Shift down; fallbacks failed")
+                        await asyncio.to_thread(self._touch, src["id"])
+                continue
             try:
                 request_headers = {"User-Agent": self.svc.cfg.reddit_user_agent, "Accept": "application/json"}
                 # Arctic Shift intermittently returns 422 for expensive searches.
@@ -546,6 +560,9 @@ class RedditCollector(BaseCollector):
                 )
                 await asyncio.to_thread(self._touch, src["id"])
             except FetchError as exc:
+                if exc.status is not None and exc.status >= 500:
+                    self._arctic_down_until = time.time() + ARCTIC_DOWN_S
+                    log.warning("Arctic Shift returned %s; skipping it for %dh", exc.status, ARCTIC_DOWN_S // 3600)
                 if await self._pullpush_fallback(src, subreddit, now):
                     continue
                 if await self._rss_fallback(src, subreddit, now):

@@ -34,3 +34,14 @@ def test_parse_hot_rss_keeps_valid_entries_and_drops_invalid():
     assert item.published_at > 0
     # The RSS feed has no score or comment counts; they must stay empty, not zero.
     assert item.likes is None and item.comments is None
+
+
+def test_moderator_removed_posts_are_skipped():
+    from app.collectors.reddit import parse_archive_posts
+    payload = {"data": [
+        {"id": "ok1", "created_utc": 1797000000, "subreddit": "a", "title": "fine", "selftext": "text", "url": "x"},
+        {"id": "rm1", "created_utc": 1797000000, "subreddit": "a", "title": "gone", "selftext": "[removed]", "url": "x"},
+        {"id": "rm2", "created_utc": 1797000000, "subreddit": "a", "title": "gone", "selftext": "",
+         "removed_by_category": "moderator", "url": "x"},
+    ]}
+    assert [i.external_id for i in parse_archive_posts(payload)] == ["ok1"]
