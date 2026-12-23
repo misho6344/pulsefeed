@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
 from pathlib import Path
 
@@ -21,6 +22,18 @@ from .perf import heartbeat, loop_lag_monitor, timed_call
 from .ranker import Ranker
 
 log = logging.getLogger("pulsefeed")
+
+
+def db_size_report(path: str, warn_mb: int) -> dict:
+    """Database file size including its WAL. Report only: nothing is deleted here."""
+    total = 0
+    for candidate in (path, f"{path}-wal"):
+        try:
+            total += os.path.getsize(candidate)
+        except OSError:
+            continue
+    mb = round(total / (1024 * 1024), 1)
+    return {"db_mb": mb, "db_warn_mb": warn_mb, "db_over_limit": warn_mb > 0 and mb >= warn_mb}
 
 
 class Services:
@@ -218,6 +231,10 @@ class Services:
                 "DELETE FROM quota_usage WHERE usage_date < ?", (quota_cutoff,)
             ).rowcount
         self.db.execute("PRAGMA wal_checkpoint(PASSIVE)")
+        size = db_size_report(self.cfg.db_path, self.cfg.db_warn_mb)
+        if size["db_over_limit"]:
+            log.warning("database is %.1f MB (warn at %d MB); consider lowering retention_days", size["db_mb"], size["db_warn_mb"])
+        info.update(size)
         info.update({
             "orphan_snapshots_deleted": orphan_snapshots,
             "orphan_scores_deleted": orphan_scores,

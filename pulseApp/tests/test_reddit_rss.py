@@ -60,3 +60,13 @@ def test_parse_apify_rows_keeps_real_metrics_and_skips_removed():
     assert [i.external_id for i in items] == ["ap1"]
     assert items[0].likes == 42 and items[0].comments == 7
     assert items[0].published_at > 0
+
+
+def test_db_size_report_counts_wal_and_flags_limit(tmp_path):
+    from app.services import db_size_report
+    db = tmp_path / "x.db"
+    db.write_bytes(b"0" * (2 * 1024 * 1024))
+    (tmp_path / "x.db-wal").write_bytes(b"0" * (1024 * 1024))
+    report = db_size_report(str(db), 2)
+    assert report["db_mb"] == 3.0 and report["db_over_limit"] is True
+    assert db_size_report(str(db), 0)["db_over_limit"] is False

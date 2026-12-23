@@ -73,6 +73,7 @@ class Config:
     host: str = "127.0.0.1"
     port: int = 8000
     db_path: str = str(ROOT / "data" / "pulsefeed.db")
+    db_warn_mb: int = 400  # log a warning when the database file exceeds this size
     demo: bool = False
     trust_proxy: bool = False            # ჰოსტინგზე (Render) რეალური IP მოდის X-Forwarded-For-იდან
     refresh_secret: str = ""
@@ -140,6 +141,7 @@ def load_config(**overrides) -> Config:
         host=g("HOST", "0.0.0.0" if on_render else "127.0.0.1"),
         port=int(g("PORT", "8000")),
         db_path=g("DB_PATH", str(ROOT / "data" / "pulsefeed.db")),
+        db_warn_mb=int(g("DB_WARN_MB", "400")),
         demo=_bool(g("PULSEFEED_DEMO", "0")),
         trust_proxy=_bool(g("TRUST_PROXY", "1" if on_render else "0")),
         refresh_secret=g("PULSEFEED_REFRESH_SECRET", "").strip(),
