@@ -143,19 +143,26 @@ def create_app(cfg: Config | None = None, start_background: bool = True) -> Fast
             raise HTTPException(429, "too many requests", headers={"Retry-After": "30"})
 
     # ------------------------------------------------------------------
-    @app.get("/healthz")
-    async def healthz():
+    @app.api_route("/healthz", methods=["GET", "HEAD"])
+    async def healthz(request: Request):
         if svc is None or not app.state.ready:
-            return JSONResponse(
+            response = JSONResponse(
                 {"ok": False, "status": "initializing" if not app.state.startup_error else "initialization_failed"},
                 status_code=503,
                 headers={"Retry-After": "10", "Cache-Control": "no-store"},
             )
-        # Liveness only: do not touch the database here. DB calls wait on the
-        # global DB lock, which ingestion can hold for a long time, and the
-        # health probe must still answer in that case.
-        body = {"ok": True, "gen": svc.hub.gen, "ranked_age_s": int(time.time()) - svc.hub.generated_at if svc.hub.gen else None}
-        return JSONResponse(body, status_code=200, headers={"Cache-Control": "no-store"})
+        else:
+            # Liveness only: do not touch the database here. DB calls wait on the
+            # global DB lock, which ingestion can hold for a long time, and the
+            # health probe must still answer in that case.
+            body = {"ok": True, "gen": svc.hub.gen, "ranked_age_s": int(time.time()) - svc.hub.generated_at if svc.hub.gen else None}
+            response = JSONResponse(body, status_code=200, headers={"Cache-Control": "no-store"})
+
+        # UptimeRobot's free HTTP monitor sends HEAD. Preserve the GET status
+        # and headers, including the representation length, but never send a body.
+        if request.method == "HEAD":
+            return Response(status_code=response.status_code, headers=dict(response.headers))
+        return response
 
     @app.get("/api/v1/probe", dependencies=[Depends(rate_limit)])
     async def probe():
