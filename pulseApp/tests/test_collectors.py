@@ -1,6 +1,8 @@
 """კოლექტორების ციკლები ყალბი HTTP სერვერის წინააღმდეგ (რეალურ API-ზე წვდომა ტესტებში არ გვაქვს)."""
 import asyncio
+import copy
 import time
+from datetime import datetime, timezone
 from dataclasses import replace
 
 import httpx
@@ -26,11 +28,19 @@ def run(coro):
 
 def test_youtube_cycle_discovers_refreshes_and_spends_quota(cfg):
     calls = []
+    # The shared fixture has a fixed publishedAt, which ages out of the 7-day window over time.
+    # Re-stamp it to "now" so the refresh path is exercised regardless of the current date.
+    fresh = copy.deepcopy(YT)
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for item in fresh["items"]:
+        # Keep the deliberately malformed date as-is; only restamp the valid fixtures.
+        if item["id"] != "badDate":
+            item["snippet"]["publishedAt"] = now_iso
 
     def handler(req):
         calls.append(dict(req.url.params))
         assert req.url.params["key"] == "test-key"
-        return httpx.Response(200, json=YT)
+        return httpx.Response(200, json=fresh)
 
     svc = make_svc(cfg, handler, yt_regions=("US", "GE"))
 
@@ -335,7 +345,8 @@ def test_reddit_failures_are_counted_not_raised(cfg):
         return col
 
     col = run(go())
-    assert len(calls) == 1 and col._err == 1 and col._ok == 0
+    # Archive 403 is counted once; the public hot RSS fallback is tried, also fails, and is not counted as ok.
+    assert calls == ["/api/posts/search", "/r/a/hot.rss"] and col._err == 1 and col._ok == 0
     assert "403" in col.status.last_error
     assert "Arctic Shift" in col.status.note
     assert col.status.paused_until == 0
