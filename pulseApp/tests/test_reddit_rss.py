@@ -45,3 +45,18 @@ def test_moderator_removed_posts_are_skipped():
          "removed_by_category": "moderator", "url": "x"},
     ]}
     assert [i.external_id for i in parse_archive_posts(payload)] == ["ok1"]
+
+
+def test_parse_apify_rows_keeps_real_metrics_and_skips_removed():
+    from app.collectors.reddit import parse_apify_items
+    rows = [
+        {"id": "t3_ap1", "title": "Top post", "url": "https://www.reddit.com/r/batumi/comments/ap1/x/",
+         "createdAt": "2026-12-23T08:00:00Z", "author": "someone", "score": 42, "numComments": 7},
+        {"id": "ap2", "title": "[ Removed by moderator ]", "url": "https://www.reddit.com/r/batumi/comments/ap2/x/",
+         "createdAt": "2026-12-23T08:00:00Z"},
+        {"id": "ap3", "title": "no date", "url": "https://www.reddit.com/r/batumi/comments/ap3/x/"},
+    ]
+    items = parse_apify_items(rows, "batumi")
+    assert [i.external_id for i in items] == ["ap1"]
+    assert items[0].likes == 42 and items[0].comments == 7
+    assert items[0].published_at > 0

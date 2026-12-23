@@ -77,6 +77,8 @@ async def fetch_with_policy(
     rate_key: str = "default",
     timeout: float = 15.0,
     on_attempt=None,
+    method: str = "GET",
+    json_body: dict | None = None,
 ) -> httpx.Response:
     """აბრუნებს 200 ან 304 პასუხს. სხვა შემთხვევაში FetchError.
     429/5xx/ქსელის შეცდომა → ხელახლა (exp. backoff, Retry-After-ის პატივისცემით). 4xx → მაშინვე შეცდომა."""
@@ -85,7 +87,7 @@ async def fetch_with_policy(
     for attempt in range(retries + 1):
         await RATE.wait(rate_key)
         try:
-            resp = await client.get(url, params=params, headers=headers, timeout=timeout)
+            resp = await client.request(method, url, params=params, headers=headers, json=json_body, timeout=timeout)
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             last_status, last_msg = None, f"network:{type(exc).__name__}"
             if on_attempt:
@@ -94,7 +96,7 @@ async def fetch_with_policy(
         else:
             if on_attempt:
                 on_attempt(str(resp.status_code))
-            if resp.status_code in (200, 304):
+            if resp.status_code in (200, 201, 304):
                 return resp
             detail = " ".join((resp.text or "").split())[:300] if resp.status_code == 422 else ""
             last_status = resp.status_code

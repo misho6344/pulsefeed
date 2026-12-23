@@ -6,8 +6,10 @@ import calendar
 import html
 import ipaddress
 import logging
+import os
 import socket
 import time
+from datetime import datetime, timezone
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlsplit
 
@@ -318,6 +320,12 @@ def parse_archive_posts(payload: dict) -> list[RawItem]:
     return out
 
 
+# Apify actor (unitbytes/reddit-scraper) runs on Apify's servers, so Render's blocked IP is not used.
+# Free plan gives about $5/month; one run per subreddit per day keeps the spend inside that.
+APIFY_ACTOR = "unitbytes~reddit-scraper"
+APIFY_URL = f"https://api.apify.com/v2/acts/{APIFY_ACTOR}/run-sync-get-dataset-items"
+APIFY_MIN_INTERVAL_S = 24 * 3600
+APIFY_MAX_ITEMS = 10
 ARCTIC_DOWN_S = 6 * 3600  # Arctic Shift 5xx: skip it for this long, use fallbacks
 PULLPUSH_URL = "https://api.pullpush.io/reddit/search/submission/"
 HOT_RSS_URL = "https://www.reddit.com/r/{subreddit}/hot.rss"
@@ -364,6 +372,62 @@ def parse_hot_rss(text: str, subreddit: str) -> list[RawItem]:
     return out
 
 
+def _apify_created(row: dict) -> int | None:
+    for key in ("createdAt", "created_utc", "created", "publishedAt"):
+        value = row.get(key)
+        if isinstance(value, (int, float)):
+            return int(value)
+        if isinstance(value, str) and value:
+            try:
+                return int(float(value))
+            except ValueError:
+                try:
+                    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                    return int(dt.replace(tzinfo=dt.tzinfo or timezone.utc).timestamp())
+                except ValueError:
+                    continue
+    return None
+
+
+def parse_apify_items(rows: list, subreddit: str) -> list[RawItem]:
+    """Map Apify dataset rows to RawItem. Real score/comment counts are kept, unlike the RSS feed."""
+    out: list[RawItem] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        pid = str(row.get("id") or row.get("postId") or "").removeprefix("t3_")
+        link = row.get("url") or row.get("permalink") or ""
+        if isinstance(link, str) and link.startswith("/"):
+            link = "https://www.reddit.com" + link
+        published = _apify_created(row)
+        if not pid or not published or not isinstance(link, str) or not link.startswith("https://"):
+            continue
+        title = html.unescape(str(row.get("title") or ""))
+        if title == "[ Removed by moderator ]" or row.get("removed"):
+            continue
+        author = str(row.get("author") or "").strip()
+        has_author = bool(author) and author not in ("[deleted]", "AutoModerator")
+        score = row.get("score") if isinstance(row.get("score"), int) else None
+        comments = row.get("numComments") if isinstance(row.get("numComments"), int) else row.get("num_comments")
+        out.append(RawItem(
+            platform="reddit",
+            external_id=pid,
+            url=link,
+            type="post",
+            published_at=published,
+            title=title,
+            body=None,
+            author=f"u/{author}" if has_author else None,
+            author_url=f"https://www.reddit.com/user/{author}" if has_author else None,
+            lang=guess_content_lang(title, None),
+            genre=genre_for_subreddit(subreddit),
+            venue=f"r/{subreddit}",
+            likes=score,
+            comments=comments if isinstance(comments, int) else None,
+        ))
+    return out
+
+
 class RedditCollector(BaseCollector):
     platform = "reddit"
     tick_s = 5.0
@@ -375,6 +439,7 @@ class RedditCollector(BaseCollector):
         super().__init__(svc)
         RATE.configure(RATE_KEY, MIN_INTERVAL_S)
         self._arctic_down_until = 0.0
+        self._apify_last: dict[str, float] = {}
 
     async def cycle(self) -> int:
         db = self.svc.db
@@ -403,6 +468,8 @@ class RedditCollector(BaseCollector):
             }
             if subreddit.lower() not in ("all", "popular"):
                 params["subreddit"] = subreddit
+            if await self._apify_fetch(src, subreddit, now):
+                continue
             if time.time() < self._arctic_down_until:
                 if not await self._pullpush_fallback(src, subreddit, now):
                     if not await self._rss_fallback(src, subreddit, now):
@@ -582,6 +649,45 @@ class RedditCollector(BaseCollector):
             db.one, "SELECT MIN(last_polled + poll_interval_s) AS t FROM sources WHERE platform='reddit' AND active=1")
         self.status.extra = {"next_update_at": int(nxt["t"]) if nxt and nxt["t"] else 0}
         return total
+
+    async def _apify_fetch(self, src, subreddit: str, now: int) -> bool:
+        """Daily top-posts pull through Apify. True when items were stored."""
+        token = os.environ.get("APIFY_TOKEN", "").strip()
+        if not token:
+            return False
+        last = self._apify_last.get(subreddit, 0.0)
+        if time.time() - last < APIFY_MIN_INTERVAL_S:
+            return False
+        self._apify_last[subreddit] = time.time()
+        try:
+            resp = await fetch_with_policy(
+                self.svc.client, APIFY_URL,
+                method="POST",
+                json_body={"subreddit": subreddit, "sort": "top", "timeFilter": "day",
+                           "maxItems": APIFY_MAX_ITEMS, "scrapeComments": False, "includeNSFW": False},
+                headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+                rate_key=RATE_KEY, on_attempt=self.count_request, retries=0, timeout=180.0,
+            )
+            rows = resp.json()
+        except (FetchError, ValueError) as exc:
+            log.info("Apify fetch failed for r/%s: %s", subreddit, exc)
+            return False
+        if not isinstance(rows, list) or not rows:
+            log.info("Apify returned no rows for r/%s", subreddit)
+            return False
+        if isinstance(rows[0], dict):
+            log.info("Apify r/%s row keys: %s", subreddit, sorted(rows[0].keys())[:40])
+        items = parse_apify_items(rows, subreddit)
+        if not items:
+            return False
+        ingest_result = await asyncio.to_thread(self.svc.ingestor.ingest, items)
+        self.status.items_total += ingest_result.new
+        self.mark(True)
+        self.status.note = ""
+        await asyncio.to_thread(self._touch, src["id"])
+        log.info("Reddit r/%s via Apify: fetched=%d new=%d updated=%d",
+                 subreddit, len(items), ingest_result.new, ingest_result.updated)
+        return True
 
     async def _pullpush_fallback(self, src, subreddit: str, now: int) -> bool:
         """Pushshift-compatible PullPush archive; used when Arctic Shift fails. True when items were stored."""
