@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import calendar
 import html
 import ipaddress
 import logging
@@ -314,6 +315,50 @@ def parse_archive_posts(payload: dict) -> list[RawItem]:
     return out
 
 
+HOT_RSS_URL = "https://www.reddit.com/r/{subreddit}/hot.rss"
+
+
+def parse_hot_rss(text: str, subreddit: str) -> list[RawItem]:
+    """Parse Reddit's public ``/r/<sub>/hot.rss`` Atom feed.
+
+    The feed keeps Reddit's own "hot" order, but it carries no score or comment
+    counts, so ``likes``/``comments`` stay empty for these items. Order is kept
+    by the feed position; the ranker must not treat missing metrics as zero data.
+    """
+    import feedparser
+
+    out: list[RawItem] = []
+    parsed = feedparser.parse(text)
+    for entry in parsed.get("entries", []):
+        raw_id = str(entry.get("id") or "")
+        pid = raw_id.rsplit("_", 1)[-1] if raw_id.startswith("t3_") else ""
+        link = entry.get("link")
+        if not pid or not isinstance(link, str) or not link.startswith("https://"):
+            continue
+        stamp = entry.get("updated_parsed") or entry.get("published_parsed")
+        if not stamp:
+            continue
+        published = calendar.timegm(stamp)
+        title = html.unescape(str(entry.get("title") or ""))
+        author = str(entry.get("author") or "").replace("/u/", "", 1).strip()
+        has_author = bool(author) and author not in ("[deleted]", "AutoModerator")
+        out.append(RawItem(
+            platform="reddit",
+            external_id=pid,
+            url=link,
+            type="post",
+            published_at=published,
+            title=title,
+            body=None,
+            author=f"u/{author}" if has_author else None,
+            author_url=f"https://www.reddit.com/user/{author}" if has_author else None,
+            lang=guess_content_lang(title, None),
+            genre=genre_for_subreddit(subreddit),
+            venue=f"r/{subreddit}",
+        ))
+    return out
+
+
 class RedditCollector(BaseCollector):
     platform = "reddit"
     tick_s = 5.0
@@ -500,6 +545,8 @@ class RedditCollector(BaseCollector):
                 )
                 await asyncio.to_thread(self._touch, src["id"])
             except FetchError as exc:
+                if await self._rss_fallback(src, subreddit, now):
+                    continue
                 self.mark(False, str(exc))
                 await asyncio.to_thread(self._touch, src["id"])
                 if exc.status == 429:
@@ -515,6 +562,30 @@ class RedditCollector(BaseCollector):
             db.one, "SELECT MIN(last_polled + poll_interval_s) AS t FROM sources WHERE platform='reddit' AND active=1")
         self.status.extra = {"next_update_at": int(nxt["t"]) if nxt and nxt["t"] else 0}
         return total
+
+    async def _rss_fallback(self, src, subreddit: str, now: int) -> bool:
+        """Use Reddit's public hot RSS when the archive API fails. True when items were stored."""
+        try:
+            resp = await fetch_with_policy(
+                self.svc.client, HOT_RSS_URL.format(subreddit=subreddit),
+                params={"limit": "25"},
+                headers={"User-Agent": self.svc.cfg.reddit_user_agent, "Accept": "application/atom+xml"},
+                rate_key=RATE_KEY, on_attempt=self.count_request, retries=0, timeout=20.0,
+            )
+        except FetchError as exc:
+            log.info("Reddit hot RSS fallback failed for r/%s: %s", subreddit, exc)
+            return False
+        items = parse_hot_rss(resp.text, subreddit)
+        if not items:
+            return False
+        ingest_result = await asyncio.to_thread(self.svc.ingestor.ingest, items)
+        self.status.items_total += ingest_result.new
+        self.mark(True)
+        self.status.note = ""
+        await asyncio.to_thread(self._touch, src["id"])
+        log.info("Reddit r/%s via hot RSS fallback: fetched=%d new=%d updated=%d",
+                 subreddit, len(items), ingest_result.new, ingest_result.updated)
+        return True
 
     def _touch(self, source_id: int) -> None:
         self.svc.db.execute(

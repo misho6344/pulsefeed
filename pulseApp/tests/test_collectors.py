@@ -335,7 +335,8 @@ def test_reddit_failures_are_counted_not_raised(cfg):
         return col
 
     col = run(go())
-    assert len(calls) == 1 and col._err == 1 and col._ok == 0
+    # Archive 403 is counted once; the public hot RSS fallback is tried, also fails, and is not counted as ok.
+    assert calls == ["/api/posts/search", "/r/a/hot.rss"] and col._err == 1 and col._ok == 0
     assert "403" in col.status.last_error
     assert "Arctic Shift" in col.status.note
     assert col.status.paused_until == 0
