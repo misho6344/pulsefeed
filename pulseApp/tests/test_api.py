@@ -123,6 +123,31 @@ def test_healthz_metrics_platforms(client):
     h = client.get("/healthz")
     assert h.status_code == 200 and h.json()["ok"] is True
     assert "pulsefeed_board_size_hot" in client.get("/metrics").text
+
+
+def test_healthz_head_ready(client):
+    response = client.head("/healthz")
+    assert response.status_code == 200
+    assert response.content == b""
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_healthz_get_and_head_during_initialization(cfg):
+    app = create_app(cfg, start_background=False)
+    app.state.ready = False
+    client = TestClient(app)
+
+    get_response = client.get("/healthz")
+    head_response = client.head("/healthz")
+
+    assert get_response.status_code == 503
+    assert get_response.json() == {"ok": False, "status": "initializing"}
+    assert get_response.headers["retry-after"] == "10"
+    assert get_response.headers["cache-control"] == "no-store"
+    assert head_response.status_code == 503
+    assert head_response.content == b""
+    assert head_response.headers["retry-after"] == "10"
+    assert head_response.headers["cache-control"] == "no-store"
     p = client.get("/api/v1/platforms").json()
     assert {x["platform"] for x in p["platforms"]} == {"youtube", "reddit"}
     assert all(x["hot_top20"] >= 1 and "last_fetch_at" in x for x in p["platforms"])
