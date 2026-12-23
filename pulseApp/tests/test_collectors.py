@@ -345,8 +345,8 @@ def test_reddit_failures_are_counted_not_raised(cfg):
         return col
 
     col = run(go())
-    # Archive 403 is counted once; the public hot RSS fallback is tried, also fails, and is not counted as ok.
-    assert calls == ["/api/posts/search", "/r/a/hot.rss"] and col._err == 1 and col._ok == 0
+    # Archive 403 is counted once; PullPush and the hot RSS fallbacks are tried, both fail, and nothing counts as ok.
+    assert calls == ["/api/posts/search", "/reddit/search/submission/", "/r/a/hot.rss"] and col._err == 1 and col._ok == 0
     assert "403" in col.status.last_error
     assert "Arctic Shift" in col.status.note
     assert col.status.paused_until == 0
@@ -637,3 +637,30 @@ def test_business_has_reddit_sources():
     from app.genres import genre_for_subreddit
     assert genre_for_subreddit("wallstreetbets") == "business"
     assert genre_for_subreddit("economics") == "business"
+
+
+def test_reddit_uses_pullpush_when_archive_fails(cfg):
+    seen = []
+
+    def handler(req):
+        seen.append(req.url.path)
+        if req.url.path == "/api/posts/search":
+            return httpx.Response(500)
+        return httpx.Response(200, json={"data": [{
+            "id": "pp1", "title": "Hello", "selftext": "", "score": 3, "created_utc": 1797000000,
+            "author": "someone", "num_comments": 1, "subreddit": "a", "over_18": False,
+            "url": "https://www.reddit.com/r/a/comments/pp1/hello/",
+        }]})
+
+    svc = make_svc(cfg, handler, reddit_sources=("a/hot",), reddit_poll_s=0)
+
+    async def go():
+        RATE.configure("reddit", 0)
+        col = RedditCollector(svc)
+        await col.cycle()
+        return col
+
+    col = run(go())
+    assert seen[0] == "/api/posts/search" and "/reddit/search/submission/" in seen
+    assert "/r/a/hot.rss" not in seen
+    assert col._ok == 1
