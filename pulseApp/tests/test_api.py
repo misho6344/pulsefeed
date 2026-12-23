@@ -123,6 +123,10 @@ def test_healthz_metrics_platforms(client):
     h = client.get("/healthz")
     assert h.status_code == 200 and h.json()["ok"] is True
     assert "pulsefeed_board_size_hot" in client.get("/metrics").text
+    p = client.get("/api/v1/platforms").json()
+    assert {x["platform"] for x in p["platforms"]} == {"youtube", "reddit"}
+    assert all(x["hot_top20"] >= 1 and "last_fetch_at" in x for x in p["platforms"])
+    assert p["ranked_at"] == client.app.state.svc.hub.generated_at and p["rank_interval_s"] == 300
 
 
 def test_healthz_head_ready(client):
@@ -148,10 +152,6 @@ def test_healthz_get_and_head_during_initialization(cfg):
     assert head_response.content == b""
     assert head_response.headers["retry-after"] == "10"
     assert head_response.headers["cache-control"] == "no-store"
-    p = client.get("/api/v1/platforms").json()
-    assert {x["platform"] for x in p["platforms"]} == {"youtube", "reddit"}
-    assert all(x["hot_top20"] >= 1 and "last_fetch_at" in x for x in p["platforms"])
-    assert p["ranked_at"] == client.app.state.svc.hub.generated_at and p["rank_interval_s"] == 300
 
 
 def test_security_headers_and_static(client):
