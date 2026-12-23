@@ -315,6 +315,7 @@ def parse_archive_posts(payload: dict) -> list[RawItem]:
     return out
 
 
+PULLPUSH_URL = "https://api.pullpush.io/reddit/search/submission/"
 HOT_RSS_URL = "https://www.reddit.com/r/{subreddit}/hot.rss"
 
 
@@ -545,6 +546,8 @@ class RedditCollector(BaseCollector):
                 )
                 await asyncio.to_thread(self._touch, src["id"])
             except FetchError as exc:
+                if await self._pullpush_fallback(src, subreddit, now):
+                    continue
                 if await self._rss_fallback(src, subreddit, now):
                     continue
                 self.mark(False, str(exc))
@@ -562,6 +565,35 @@ class RedditCollector(BaseCollector):
             db.one, "SELECT MIN(last_polled + poll_interval_s) AS t FROM sources WHERE platform='reddit' AND active=1")
         self.status.extra = {"next_update_at": int(nxt["t"]) if nxt and nxt["t"] else 0}
         return total
+
+    async def _pullpush_fallback(self, src, subreddit: str, now: int) -> bool:
+        """Pushshift-compatible PullPush archive; used when Arctic Shift fails. True when items were stored."""
+        try:
+            resp = await fetch_with_policy(
+                self.svc.client, PULLPUSH_URL,
+                params={"subreddit": subreddit, "size": 25, "sort": "desc",
+                        "sort_type": "created_utc", "after": now - 3 * 86400},
+                headers={"User-Agent": self.svc.cfg.reddit_user_agent, "Accept": "application/json"},
+                rate_key=RATE_KEY, on_attempt=self.count_request, retries=0, timeout=20.0,
+            )
+            payload = resp.json()
+        except FetchError as exc:
+            log.info("PullPush fallback failed for r/%s: %s", subreddit, exc)
+            return False
+        except ValueError as exc:
+            log.info("PullPush fallback returned invalid JSON for r/%s: %s", subreddit, exc)
+            return False
+        items = parse_archive_posts(payload if isinstance(payload, dict) else {})
+        if not items:
+            return False
+        ingest_result = await asyncio.to_thread(self.svc.ingestor.ingest, items)
+        self.status.items_total += ingest_result.new
+        self.mark(True)
+        self.status.note = ""
+        await asyncio.to_thread(self._touch, src["id"])
+        log.info("Reddit r/%s via PullPush fallback: fetched=%d new=%d updated=%d",
+                 subreddit, len(items), ingest_result.new, ingest_result.updated)
+        return True
 
     async def _rss_fallback(self, src, subreddit: str, now: int) -> bool:
         """Use Reddit's public hot RSS when the archive API fails. True when items were stored."""
